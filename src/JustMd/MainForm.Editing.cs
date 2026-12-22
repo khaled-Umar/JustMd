@@ -9,6 +9,7 @@ using System.Windows.Forms;
 using JustMd.Core;
 using JustMd.Core.Editing;
 using JustMd.Core.Messaging;
+using JustMd.Core.Settings;
 using JustMd.Core.Tabs;
 
 namespace JustMd
@@ -720,6 +721,10 @@ namespace JustMd
                 ImageBase = ImageBaseFor(tab),
             });
             SessionChanged();
+            if (RecentFileList.Add(_settings.RecentFiles, tab.Path))
+            {
+                RecentChanged();
+            }
 
             // The tab that went away may have been the one on screen (saving all while closing).
             if (!ReferenceEquals(activeBefore, _tabs.Active))

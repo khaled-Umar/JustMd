@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 using JustMd.Core;
 using JustMd.Core.Messaging;
 using JustMd.Core.Settings;
@@ -16,6 +17,9 @@ namespace JustMd
     internal sealed partial class MainForm
     {
         private readonly TabCollection _tabs = new();
+
+        /// <summary>Number of the last "recent" message, so an index from the page is only used on the list it was shown.</summary>
+        private int _recentRevision;
 
         private enum RenderMode
         {
@@ -65,7 +69,13 @@ namespace JustMd
 
             UpdateTitle();
             CaptureSession();
-            if (!SessionState.AreEqual(_settings.Session, _settingsBaseline.Session))
+            bool recentChanged = false;
+            foreach (string file in files.Where(File.Exists)) // not the restored tabs: the user did not open those now
+            {
+                recentChanged |= RecentFileList.Add(_settings.RecentFiles, file);
+            }
+
+            if (recentChanged || !SessionState.AreEqual(_settings.Session, _settingsBaseline.Session))
             {
                 ScheduleSave();
             }
@@ -97,6 +107,7 @@ namespace JustMd
         private void OpenFiles(IEnumerable<string> paths, string? fragment = null)
         {
             DocumentTab? last = null;
+            bool recentChanged = false;
             foreach (string path in paths)
             {
                 DocumentTab? tab = AddTab(path, out bool alreadyOpen);
@@ -109,6 +120,11 @@ namespace JustMd
                 {
                     tab.CachedHtml = null; // reload on activation
                     tab.ErrorMessage = null;
+                }
+
+                if (File.Exists(tab.Path))
+                {
+                    recentChanged |= RecentFileList.Add(_settings.RecentFiles, tab.Path);
                 }
 
                 last = tab;
@@ -124,6 +140,63 @@ namespace JustMd
             }
 
             SessionChanged();
+            if (recentChanged)
+            {
+                RecentChanged();
+            }
+        }
+
+        // ---------- recent files ----------
+
+        private void PostRecent() => Post(new HostMessage
+        {
+            Type = "recent",
+            Revision = ++_recentRevision,
+            Recent = _settings.RecentFiles.Select(p => new RecentInfo { Name = Path.GetFileName(p), Path = p }).ToList(),
+        });
+
+        private void RecentChanged()
+        {
+            ScheduleSave();
+            PostRecent();
+        }
+
+        /// <summary>The entry a page message refers to, or null if the list has changed since the page was sent it.</summary>
+        private string? RecentAt(WebMessage message) =>
+            message.Revision == _recentRevision && message.Index < _settings.RecentFiles.Count
+                ? _settings.RecentFiles[message.Index]
+                : null;
+
+        /// <summary>Unlike <see cref="OpenFiles"/>, only switches to a file that is already open.</summary>
+        private void OpenRecent(string path)
+        {
+            if (_tabs.Find(path) is DocumentTab open)
+            {
+                ActivateTab(open);
+                if (RecentFileList.Add(_settings.RecentFiles, path))
+                {
+                    RecentChanged();
+                }
+            }
+            else if (File.Exists(path))
+            {
+                OpenFiles(new[] { path });
+            }
+            else if (MessageBox.Show(this,
+                         "This file was not found. It may have been moved, renamed or deleted:\n\n" + path +
+                         "\n\nRemove it from the recent files?",
+                         Program.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                RemoveRecent(path);
+            }
+        }
+
+        private void RemoveRecent(string path)
+        {
+            if (RecentFileList.Remove(_settings.RecentFiles, path))
+            {
+                RecentChanged();
+            }
         }
 
         // ---------- switching ----------

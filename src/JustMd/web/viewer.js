@@ -32,6 +32,11 @@
     btnOutline: document.getElementById('btn-outline'),
     btnTheme: document.getElementById('btn-theme'),
     btnEdit: document.getElementById('btn-edit'),
+    btnRecent: document.getElementById('btn-recent'),
+    popRecent: document.getElementById('pop-recent'),
+    recentItems: document.getElementById('pop-recent-items'),
+    recentClear: document.getElementById('pop-recent-clear'),
+    selectionCopy: document.getElementById('selection-copy'),
     dropOverlay: document.getElementById('drop-overlay')
   };
 
@@ -64,6 +69,13 @@
     observer: null,
     savedScrollTop: 0
   };
+
+  // The host owns the list. The page answers with an index into the revision it was sent, never a path.
+  var recent = { revision: 0, files: [], returnFocus: null };
+
+  // The floating Copy button. "dismissed" keeps it away until the selection changes.
+  var SELECTION_COPY_DELAY = 200;
+  var selectionCopy = { enabled: false, pointerDown: false, dismissed: false, timer: 0 };
 
   var THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
   var COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
@@ -120,6 +132,12 @@
       case 'copied': onCopied(msg.id, !!msg.ok); break;
       case 'scrollTo': scrollToFragment(msg.fragment); break;
       case 'selectAll': selectAllContent(); break;
+      case 'recent': updateRecent(msg); break;
+      case 'toggleRecent': toggleRecentMenu(); break;
+      case 'selectionCopy':
+        selectionCopy.enabled = !!msg.visible;
+        refreshSelectionCopy();
+        break;
       default:
         // edit, exitEdit, editorCommand, ... belong to editor.js.
         if (editorHooks) {
@@ -149,6 +167,7 @@
       el.outline.scrollTop = outline.savedScrollTop; // display:none dropped it
     }
     updateEditButton();
+    refreshSelectionCopy();
   }
 
   function updateEditButton() {
@@ -384,6 +403,221 @@
     items.forEach(function (t) { t.tabIndex = t === target ? 0 : -1; });
     target.focus();
     post({ type: 'activateTab', tabId: Number(target.dataset.id) });
+  }
+
+  // ---------- recent files ----------
+
+  function updateRecent(msg) {
+    recent.revision = msg.revision || 0;
+    recent.files = Array.isArray(msg.recent) ? msg.recent : [];
+    if (el.popRecent.hidden) {
+      return;
+    }
+
+    var hadFocus = el.popRecent.contains(document.activeElement);
+    var onClear = document.activeElement === el.recentClear;
+    var index = Math.max(0, focusedRecentRow());
+    buildRecentMenu();
+    placeRecentMenu();
+    if (hadFocus) {
+      focusRecentItem(onClear ? recent.files.length : Math.min(index, recent.files.length - 1));
+    }
+  }
+
+  function buildRecentMenu() {
+    var empty = recent.files.length === 0;
+    el.recentItems.replaceChildren();
+    el.recentClear.hidden = empty;
+    el.popRecent.classList.toggle('is-empty', empty);
+    if (empty) {
+      var note = document.createElement('div');
+      note.className = 'menu-note';
+      note.textContent = 'No recent files yet';
+      el.recentItems.appendChild(note);
+      return;
+    }
+
+    // File names are untrusted: text only.
+    recent.files.forEach(function (file, index) {
+      var row = document.createElement('div');
+      row.className = 'recent-row';
+      row.setAttribute('role', 'none');
+
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'menu-item recent-item';
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('aria-keyshortcuts', 'Delete');
+      item.tabIndex = -1;
+      item.title = file.path;
+      item.addEventListener('click', function () { openRecentFile(index); });
+
+      var name = document.createElement('span');
+      name.className = 'recent-name';
+      name.dir = 'auto';
+      name.textContent = file.name;
+
+      var folder = document.createElement('span');
+      folder.className = 'recent-folder';
+      folder.dir = 'ltr';
+      folder.textContent = folderOf(file.path);
+
+      item.appendChild(name);
+      item.appendChild(folder);
+
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'recent-remove';
+      remove.tabIndex = -1;
+      remove.title = 'Remove from the list (Delete)';
+      remove.setAttribute('aria-label', 'Remove ' + file.name + ' from the list');
+      remove.innerHTML = CLOSE_ICON;
+      remove.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        item.focus({ preventScroll: true }); // the focus stays at this position once the row is gone
+      });
+      remove.addEventListener('click', function () { removeRecentFile(index); });
+
+      row.appendChild(item);
+      row.appendChild(remove);
+      el.recentItems.appendChild(row);
+    });
+  }
+
+  function folderOf(path) {
+    var folder = path.slice(0, path.lastIndexOf('\\') + 1);
+    return folder.length > 3 ? folder.slice(0, -1) : folder; // a drive root keeps its backslash
+  }
+
+  function recentRows() {
+    return Array.prototype.slice.call(el.recentItems.querySelectorAll('.recent-row'));
+  }
+
+  // The items the arrow keys move through: one per file, then "Clear recent files".
+  function recentMenuItems() {
+    return recent.files.length
+      ? recentRows().map(function (row) { return row.firstChild; }).concat(el.recentClear)
+      : [];
+  }
+
+  function focusedRecentRow() {
+    return recentRows().findIndex(function (row) { return row.contains(document.activeElement); });
+  }
+
+  function focusRecentItem(index) {
+    (recentMenuItems()[index] || el.popRecent).focus();
+  }
+
+  function toggleRecentMenu() {
+    if (el.popRecent.hidden) {
+      openRecentMenu();
+    } else {
+      closeRecentMenu(true);
+    }
+  }
+
+  function openRecentMenu() {
+    recent.returnFocus = document.activeElement;
+    buildRecentMenu();
+    el.popRecent.hidden = false;
+    el.btnRecent.setAttribute('aria-expanded', 'true');
+    placeRecentMenu();
+    focusRecentItem(0);
+  }
+
+  function placeRecentMenu() {
+    var rect = el.btnRecent.getBoundingClientRect();
+    var top = Math.round(rect.bottom + 6);
+    var left = Math.max(8, Math.min(rect.left, window.innerWidth - el.popRecent.offsetWidth - 8));
+    el.popRecent.style.left = Math.round(left) + 'px';
+    el.popRecent.style.top = top + 'px';
+    el.popRecent.style.maxHeight = (window.innerHeight - top - 8) + 'px';
+  }
+
+  function closeRecentMenu(restoreFocus) {
+    if (el.popRecent.hidden) {
+      return;
+    }
+    el.popRecent.hidden = true;
+    el.btnRecent.setAttribute('aria-expanded', 'false');
+    var target = recent.returnFocus;
+    recent.returnFocus = null;
+    if (!restoreFocus) {
+      return;
+    }
+    if (target && target !== el.body) {
+      target.focus({ preventScroll: true });
+      if (document.activeElement === target) {
+        return;
+      }
+    }
+    el.scroller.focus({ preventScroll: true }); // nothing to go back to: let the keys scroll the document
+  }
+
+  function openRecentFile(index) {
+    closeRecentMenu(true);
+    post({ type: 'openRecent', index: index, revision: recent.revision });
+  }
+
+  function removeRecentFile(index) {
+    post({ type: 'removeRecent', index: index, revision: recent.revision });
+  }
+
+  // Runs in the capture phase, ahead of every other handler, so that Escape never also leaves edit mode.
+  function onRecentKeyDown(e) {
+    if (el.popRecent.hidden || e.ctrlKey || e.altKey || e.metaKey) {
+      return;
+    }
+    var items = recentMenuItems();
+    var index = items.indexOf(document.activeElement);
+
+    switch (e.key) {
+      case 'ArrowDown':
+        focusRecentItem(index + 1 < items.length ? index + 1 : 0);
+        break;
+      case 'ArrowUp':
+        focusRecentItem(index > 0 ? index - 1 : items.length - 1);
+        break;
+      case 'Home':
+        focusRecentItem(0);
+        break;
+      case 'End':
+        focusRecentItem(items.length - 1);
+        break;
+      case 'Enter':
+        // A repeat is the key press that opened the menu, still held down.
+        if (!e.repeat && index >= 0) {
+          items[index].click();
+        }
+        break;
+      case 'Delete':
+        if (!e.repeat && index >= 0 && index < recent.files.length) {
+          removeRecentFile(index);
+        }
+        break;
+      case 'Escape':
+      case 'Tab':
+        closeRecentMenu(true);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function initRecentMenu() {
+    // Keep the focus where it is, so closing the menu can return to it.
+    el.btnRecent.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    el.btnRecent.addEventListener('click', toggleRecentMenu);
+    el.recentClear.addEventListener('click', function () { post({ type: 'clearRecent' }); });
+    document.addEventListener('keydown', onRecentKeyDown, true);
+    document.addEventListener('mousedown', function (e) {
+      if (!el.popRecent.contains(e.target) && !el.btnRecent.contains(e.target)) {
+        closeRecentMenu(false);
+      }
+    }, true);
+    window.addEventListener('resize', function () { closeRecentMenu(true); });
   }
 
   function selectAllContent() {
@@ -1041,6 +1275,7 @@
       el.btnOutline.focus();
     }
     restoreReadingAnchor(anchor);
+    refreshSelectionCopy();
 
     if (notifyHost) {
       post({ type: 'outline', visible: visible });
@@ -1063,6 +1298,7 @@
     el.body.style.setProperty('--outline-width', w + 'px');
     el.outlineResizer.setAttribute('aria-valuenow', String(w));
     restoreReadingAnchor(anchor);
+    refreshSelectionCopy();
     if (notifyHost) {
       post({ type: 'outlineWidth', width: w });
     }
@@ -1153,22 +1389,185 @@
       return;
     }
 
+    if (button === el.selectionCopy) {
+      onSelectionCopied(ok);
+      return;
+    }
+
     var tools = button.parentElement;
+    if (tools) {
+      tools.classList.add('show');
+    }
+    showCopyResult(button, ok, 1600, function () {
+      if (tools) {
+        tools.classList.remove('show');
+      }
+    });
+  }
+
+  function showCopyResult(button, ok, duration, done) {
     clearTimeout(button._resetTimer);
     button.classList.toggle('copied', ok);
     button.classList.toggle('failed', !ok);
     setCopyButton(button, ok ? 'Copied' : 'Copy failed', ok ? CHECK_ICON : COPY_ICON);
-    if (tools) {
-      tools.classList.add('show');
+    button._resetTimer = setTimeout(function () {
+      resetCopyButton(button);
+      done();
+    }, duration);
+  }
+
+  function resetCopyButton(button) {
+    clearTimeout(button._resetTimer);
+    button.classList.remove('copied', 'failed');
+    setCopyButton(button, 'Copy', COPY_ICON);
+  }
+
+  // ---------- copy button on the selection ----------
+
+  // The part of the selection inside the document, or null when there is no text to copy.
+  function selectedContentRange() {
+    var selection = window.getSelection();
+    if (!selectionCopy.enabled || el.content.hidden || !selection.rangeCount || selection.isCollapsed) {
+      return null;
+    }
+    var range = selection.getRangeAt(0).cloneRange();
+    if (!range.intersectsNode(el.content)) {
+      return null;
+    }
+    if (!el.content.contains(range.startContainer)) {
+      range.setStart(el.content, 0);
+    }
+    if (!el.content.contains(range.endContainer)) {
+      range.setEnd(el.content, el.content.childNodes.length);
+    }
+    return range.toString().trim() ? range : null;
+  }
+
+  function hideSelectionCopy() {
+    if (!el.selectionCopy.hidden) {
+      el.selectionCopy.hidden = true;
+      resetCopyButton(el.selectionCopy);
+    }
+  }
+
+  // Hides the button and brings it back once whatever moved the selection has settled.
+  function refreshSelectionCopy() {
+    hideSelectionCopy();
+    scheduleSelectionCopy();
+  }
+
+  function scheduleSelectionCopy() {
+    clearTimeout(selectionCopy.timer);
+    selectionCopy.timer = setTimeout(showSelectionCopy, SELECTION_COPY_DELAY);
+  }
+
+  function showSelectionCopy() {
+    if (selectionCopy.pointerDown || selectionCopy.dismissed) {
+      return;
+    }
+    var range = selectedContentRange();
+    if (range) {
+      placeSelectionCopy(range);
+    } else {
+      hideSelectionCopy();
+    }
+  }
+
+  // Centred above the visible part of the selection; without room there, below it or inside its top.
+  function placeSelectionCopy(range) {
+    var gap = 8;
+    var box = el.scroller.getBoundingClientRect();
+    var areaLeft = box.left + el.scroller.clientLeft; // the client area leaves out the scrollbars
+    var areaTop = box.top + el.scroller.clientTop;
+    var areaRight = areaLeft + el.scroller.clientWidth;
+    var areaBottom = areaTop + el.scroller.clientHeight;
+
+    var rect = range.getBoundingClientRect();
+    var selLeft = Math.max(rect.left, areaLeft);
+    var selTop = Math.max(rect.top, areaTop);
+    var selRight = Math.min(rect.right, areaRight);
+    var selBottom = Math.min(rect.bottom, areaBottom);
+    if (selBottom <= selTop || selRight <= selLeft) {
+      hideSelectionCopy(); // scrolled out of view
+      return;
     }
 
-    button._resetTimer = setTimeout(function () {
-      button.classList.remove('copied', 'failed');
-      setCopyButton(button, 'Copy', COPY_ICON);
-      if (tools) {
-        tools.classList.remove('show');
+    el.selectionCopy.hidden = false; // it has no size until it is shown
+    var width = el.selectionCopy.offsetWidth;
+    var height = el.selectionCopy.offsetHeight;
+    var top = selTop - gap - height;
+    if (top < areaTop) {
+      top = selBottom + gap;
+      if (top + height > areaBottom) {
+        top = areaTop + gap;
       }
-    }, 1600);
+    }
+    var left = Math.max(areaLeft + gap, Math.min((selLeft + selRight - width) / 2, areaRight - width - gap));
+    el.selectionCopy.style.left = Math.round(left) + 'px';
+    el.selectionCopy.style.top = Math.round(top) + 'px';
+  }
+
+  function copySelection() {
+    var copied = false;
+    try {
+      copied = document.execCommand('copy'); // the same result as Ctrl+C, formatting included
+    } catch (e) {
+      // Falls back to plain text through the host.
+    }
+    if (copied) {
+      onSelectionCopied(true);
+    } else {
+      copyCode(el.selectionCopy, window.getSelection().toString());
+    }
+  }
+
+  function onSelectionCopied(ok) {
+    if (el.selectionCopy.hidden) {
+      return;
+    }
+    selectionCopy.dismissed = true;
+    showCopyResult(el.selectionCopy, ok, 1200, hideSelectionCopy);
+    var range = selectedContentRange();
+    if (range) {
+      placeSelectionCopy(range); // the new label has another width
+    }
+  }
+
+  function initSelectionCopy() {
+    setCopyButton(el.selectionCopy, 'Copy', COPY_ICON);
+    // Neither the selection nor the focus may move to the button.
+    el.selectionCopy.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    el.selectionCopy.addEventListener('click', copySelection);
+
+    document.addEventListener('selectionchange', function () {
+      selectionCopy.dismissed = false;
+      refreshSelectionCopy();
+    });
+
+    function release() {
+      if (selectionCopy.pointerDown) {
+        selectionCopy.pointerDown = false;
+        scheduleSelectionCopy();
+      }
+    }
+    window.addEventListener('pointerdown', function (e) {
+      if (e.button === 0 && !el.selectionCopy.contains(e.target)) {
+        selectionCopy.pointerDown = true;
+      }
+    }, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', release);
+    // The end of a scrollbar drag, or a release outside the window, may never be reported.
+    window.addEventListener('pointermove', function (e) {
+      if (!(e.buttons & 1)) {
+        release();
+      }
+    }, { capture: true, passive: true });
+
+    // Capturing also hears code blocks and tables scrolling sideways.
+    el.scroller.addEventListener('scroll', refreshSelectionCopy, { capture: true, passive: true });
+    window.addEventListener('resize', refreshSelectionCopy);
   }
 
   // ---------- links: never navigate ----------
@@ -1297,7 +1696,10 @@
     window.addEventListener('drop', function (e) { e.preventDefault(); });
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && el.editor.hidden && outline.visible && window.matchMedia('(max-width: 860px)').matches) {
+      if (e.key === 'Escape' && !el.selectionCopy.hidden) {
+        selectionCopy.dismissed = true;
+        hideSelectionCopy();
+      } else if (e.key === 'Escape' && el.editor.hidden && outline.visible && window.matchMedia('(max-width: 860px)').matches) {
         setOutlineVisible(false, true);
       }
     });
@@ -1330,6 +1732,8 @@
       }
     });
     initResizer();
+    initRecentMenu();
+    initSelectionCopy();
     window.addEventListener('resize', function () {
       if (outline.width !== clampWidth(outline.width)) {
         setOutlineWidth(outline.width, false);

@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using JustMd.Core.Settings;
 
 namespace JustMd.Tests
@@ -266,12 +268,127 @@ namespace JustMd.Tests
             Assert.Equal(expected, new SettingsStore(path).Load().OutlineWidth);
         }
 
+        [Fact]
+        public void Recent_files_and_the_copy_button_round_trip()
+        {
+            using var temp = new TempDirectory();
+            var store = new SettingsStore(temp.Combine("settings.json"));
+            var settings = new AppSettings
+            {
+                RecentFiles = new List<string> { @"C:\docs\b.md", @"\\server\share\ملف.md" },
+                SelectionCopyButton = false,
+            };
+
+            Assert.True(store.Save(settings));
+            AppSettings loaded = store.Load();
+
+            Assert.Equal(settings.RecentFiles, loaded.RecentFiles);
+            Assert.False(loaded.SelectionCopyButton);
+            string json = File.ReadAllText(store.FilePath);
+            Assert.Contains("\"recentFiles\"", json);
+            Assert.Contains("\"selectionCopyButton\": false", json);
+        }
+
+        [Fact]
+        public void Clone_does_not_share_the_recent_files()
+        {
+            var settings = new AppSettings { RecentFiles = new List<string> { @"C:\a.md" }, SelectionCopyButton = false };
+
+            AppSettings clone = settings.Clone();
+            settings.RecentFiles.Clear();
+
+            Assert.Equal(new[] { @"C:\a.md" }, clone.RecentFiles);
+            Assert.False(clone.SelectionCopyButton);
+        }
+
+        [Fact]
+        public void File_from_an_older_version_has_no_recent_files_and_shows_the_copy_button()
+        {
+            using var temp = new TempDirectory();
+            string path = temp.WriteFile("settings.json", "{ \"theme\": \"dark\", \"zoom\": 1.5 }");
+
+            AppSettings loaded = new SettingsStore(path).Load();
+
+            Assert.Equal(1.5, loaded.Zoom);
+            Assert.Empty(loaded.RecentFiles);
+            Assert.True(loaded.SelectionCopyButton);
+        }
+
+        [Theory]
+        [InlineData("null", new string[0])]
+        [InlineData("[null, \"\", \"C:\\\\a.md\", \"c:\\\\A.md\", \"\\\\\\\\.\\\\nul\", \"C:\\\\b.md\"]", new[] { @"C:\a.md", @"C:\b.md" })]
+        public void Damaged_recent_files_are_repaired(string recentFiles, string[] expected)
+        {
+            using var temp = new TempDirectory();
+            string path = temp.WriteFile("settings.json", "{ \"zoom\": 1.5, \"recentFiles\": " + recentFiles + " }");
+
+            AppSettings loaded = new SettingsStore(path).Load();
+
+            Assert.Equal(1.5, loaded.Zoom); // the rest of the file is still used
+            Assert.Equal(expected, loaded.RecentFiles);
+        }
+
+        [Fact]
+        public void Too_many_recent_files_are_trimmed()
+        {
+            using var temp = new TempDirectory();
+            string path = temp.WriteFile("settings.json",
+                "{ \"recentFiles\": [" + string.Join(",", Enumerable.Range(1, 40).Select(i => "\"C:\\\\" + i + ".md\"")) + "] }");
+
+            List<string> loaded = new SettingsStore(path).Load().RecentFiles;
+
+            Assert.Equal(Enumerable.Range(1, RecentFileList.MaxEntries).Select(i => @"C:\" + i + ".md"), loaded);
+        }
+
+        [Fact]
+        public void Two_windows_merge_recent_files_and_the_copy_button()
+        {
+            using var temp = new TempDirectory();
+            var store = new SettingsStore(temp.Combine("settings.json"));
+            store.Save(new AppSettings { RecentFiles = new List<string> { @"C:\1.md", @"C:\2.md" } });
+            AppSettings a = store.Load();
+            AppSettings baseA = a.Clone();
+            AppSettings b = store.Load();
+            AppSettings baseB = b.Clone();
+
+            RecentFileList.Add(a.RecentFiles, @"C:\a.md");
+            a.SelectionCopyButton = false;
+            Assert.True(store.SaveChanges(a, baseA));
+
+            RecentFileList.Add(b.RecentFiles, @"C:\b.md");
+            RecentFileList.Remove(b.RecentFiles, @"C:\2.md");
+            Assert.True(store.SaveChanges(b, baseB));
+
+            AppSettings result = store.Load();
+            Assert.Equal(new[] { @"C:\b.md", @"C:\a.md", @"C:\1.md" }, result.RecentFiles);
+            Assert.False(result.SelectionCopyButton);
+        }
+
+        [Fact]
+        public void Unchanged_recent_files_do_not_overwrite_the_other_windows()
+        {
+            using var temp = new TempDirectory();
+            var store = new SettingsStore(temp.Combine("settings.json"));
+            store.Save(new AppSettings { RecentFiles = new List<string> { @"C:\1.md" } });
+            AppSettings mine = store.Load();
+            AppSettings baseline = mine.Clone();
+
+            store.Save(new AppSettings { RecentFiles = new List<string> { @"C:\other.md" } });
+            mine.Zoom = 2;
+            Assert.True(store.SaveChanges(mine, baseline));
+
+            Assert.Equal(new[] { @"C:\other.md" }, store.Load().RecentFiles);
+            Assert.Equal(2, store.Load().Zoom);
+        }
+
         private static void AssertDefaults(AppSettings settings)
         {
             Assert.Equal(ThemeMode.System, settings.Theme);
             Assert.Equal(AppSettings.DefaultZoom, settings.Zoom);
             Assert.True(settings.OutlineVisible);
             Assert.Null(settings.Window);
+            Assert.Empty(settings.RecentFiles);
+            Assert.True(settings.SelectionCopyButton);
         }
     }
 }

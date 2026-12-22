@@ -20,8 +20,9 @@
 
 - **Tabs in one window.** Each file opens in its own tab. Opening a file while the app is running adds a tab to the existing window instead of starting a second copy.
 - **Picks up where you left off.** The tabs from your last session reopen on start, each with its scroll position and outline state. Files you open at start are added as extra tabs.
+- **Recent files**: the clock button or <kbd>Ctrl</kbd>+<kbd>H</kbd> lists the last 15 files you opened. The list is stored only on this PC, and you can remove single entries or clear it.
 - **GitHub-like rendering** (Markdig): tables, task lists, footnotes, alerts, emoji and syntax-highlighted code.
-- **Copy anything**: select and copy text, or use the one-click **Copy** button on code blocks.
+- **Copy anything**: select and copy text, or use the one-click **Copy** button on code blocks. A small **Copy** button also appears next to text you select; right-click and untick **Show Copy button on selection** to turn it off.
 - **Safe links**: web links never open silently. A dialog shows the website and the full address first, and warns about look-alike international names and `user@host` tricks. Links to other local Markdown files open in a new tab.
 - **Outline**: a collapsible tree of the headings that you can hide and show again without losing its state.
 - **Light, Dark or System theme**, from the header or with <kbd>Ctrl</kbd>+<kbd>T</kbd>.
@@ -54,11 +55,12 @@ If another app already opens Markdown files, Windows keeps it as the default and
 
 ## Usage
 
-Open files with the **+** button or <kbd>Ctrl</kbd>+<kbd>O</kbd>, by double-clicking an associated file, from the right-click menu, by dropping files on the window, or by passing paths on the command line. The header holds the outline toggle, the tab strip, the **+** button, the new-file button, the edit button and the theme toggle.
+Open files with the **+** button or <kbd>Ctrl</kbd>+<kbd>O</kbd>, by double-clicking an associated file, from the right-click menu, by dropping files on the window, or by passing paths on the command line. The header holds the outline toggle, the tab strip, the **+** button, the recent-files button, the new-file button, the edit button and the theme toggle.
 
 | Shortcut | Action |
 | --- | --- |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open files |
+| <kbd>Ctrl</kbd>+<kbd>H</kbd> | Recent files |
 | <kbd>Ctrl</kbd>+<kbd>N</kbd> | New file (opens in edit mode) |
 | <kbd>F2</kbd> | Turn edit mode on or off |
 | <kbd>Ctrl</kbd>+<kbd>W</kbd> or <kbd>Ctrl</kbd>+<kbd>F4</kbd> | Close tab |
@@ -131,7 +133,7 @@ It runs the tests, publishes the app to `artifacts/publish`, and writes `artifac
 | --- | --- |
 | `src/JustMd.Core` | Rendering, link classification, local-image URLs, settings and session, the tab model, the document text model and atomic saving, the single-instance protocol |
 | `src/JustMd` | The WinForms shell (window, WebView2 host, link dialog) and the `web/` viewer and editor page |
-| `tests/JustMd.Tests` | Unit tests (655) |
+| `tests/JustMd.Tests` | Unit tests (703) |
 | `installer/` | Inno Setup script |
 | `assets/` | Logo, wordmark and app icon |
 | `tools/icon/` | Generator for everything in `assets/` plus the site favicons |

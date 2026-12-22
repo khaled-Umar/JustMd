@@ -345,7 +345,8 @@ svg {
   color: var(--fg);
 }
 
-.icon-btn[aria-pressed="true"] {
+.icon-btn[aria-pressed="true"],
+#btn-recent[aria-expanded="true"] {
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -1019,6 +1020,7 @@ kbd {
   gap: 8px;
   opacity: 0;
   transition: opacity 0.12s ease;
+  user-select: none; /* keeps the button label out of copied text */
 }
 
 .code-block:hover .code-tools,
@@ -1134,6 +1136,15 @@ kbd {
 @keyframes flash {
   0% { background-color: var(--accent-soft); }
   100% { background-color: transparent; }
+}
+
+/* Follows the selection. Stays below the outline overlay (5), popovers (15) and the drop overlay. */
+.selection-copy {
+  position: fixed;
+  z-index: 4;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  user-select: none;
 }
 
 /* ---------- Edit mode ---------- */
@@ -1337,6 +1348,85 @@ body.editing .editbar {
 .menu-note {
   padding: 5px 8px;
   color: var(--muted);
+}
+
+.recent-menu {
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  outline: none;
+  user-select: none;
+}
+
+.recent-menu .menu-group {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.recent-menu.is-empty .menu-group {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.recent-menu > .menu-item {
+  flex: 0 0 auto;
+}
+
+.recent-row {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.recent-item {
+  padding-right: 34px;
+}
+
+.recent-name,
+.recent-folder {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.recent-folder {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.recent-remove {
+  position: absolute;
+  top: calc(50% - 11px);
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--subtle);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.recent-row:hover .recent-remove,
+.recent-row:focus-within .recent-remove {
+  opacity: 1;
+}
+
+.recent-remove:hover {
+  background: var(--border);
+  color: var(--fg);
+}
+
+.recent-remove svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
 }
 
 .spell-error {
@@ -1602,6 +1692,7 @@ body.editing .editbar {
   .outline,
   .outline-resizer,
   .code-tools,
+  .selection-copy,
   .drop-overlay,
   .state {
     display: none !important;

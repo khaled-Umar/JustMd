@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using JustMd.Core.Settings;
 using JustMd.Core.Spelling;
 using JustMd.Core.Tabs;
 
@@ -86,6 +87,15 @@ namespace JustMd.Core.Messaging
 
         /// <summary>Add <see cref="WebMessage.Word"/> to the user's Windows dictionary.</summary>
         SpellAdd,
+
+        /// <summary>Open entry <see cref="WebMessage.Index"/> of the recent files list <see cref="WebMessage.Revision"/>.</summary>
+        OpenRecent,
+
+        /// <summary>Remove entry <see cref="WebMessage.Index"/> of the recent files list <see cref="WebMessage.Revision"/>.</summary>
+        RemoveRecent,
+
+        /// <summary>Empty the recent files list.</summary>
+        ClearRecent,
     }
 
     /// <summary>A validated message from the viewer page.</summary>
@@ -145,6 +155,12 @@ namespace JustMd.Core.Messaging
 
         /// <summary>For <see cref="WebMessageType.SpellSuggest"/>, <see cref="WebMessageType.SpellIgnore"/> and <see cref="WebMessageType.SpellAdd"/>.</summary>
         public string? Word { get; internal init; }
+
+        /// <summary>For <see cref="WebMessageType.OpenRecent"/> and <see cref="WebMessageType.RemoveRecent"/>: position in the list. The page never names a path.</summary>
+        public int Index { get; internal init; }
+
+        /// <summary>For <see cref="WebMessageType.OpenRecent"/> and <see cref="WebMessageType.RemoveRecent"/>: the revision of the "recent" message the index refers to.</summary>
+        public int Revision { get; internal init; }
     }
 
     /// <summary>Parses and validates JSON messages posted by the viewer page.</summary>
@@ -247,6 +263,12 @@ namespace JustMd.Core.Messaging
                     return ParseSpellingWord(dto, WebMessageType.SpellIgnore, 0);
                 case "spellAdd":
                     return ParseSpellingWord(dto, WebMessageType.SpellAdd, 0);
+                case "openRecent":
+                    return ParseRecentCommand(dto, WebMessageType.OpenRecent);
+                case "removeRecent":
+                    return ParseRecentCommand(dto, WebMessageType.RemoveRecent);
+                case "clearRecent":
+                    return new WebMessage(WebMessageType.ClearRecent);
                 case "copy":
                     return dto.Text == null || dto.Text.Length > MaxCopyLength
                         ? null
@@ -265,6 +287,12 @@ namespace JustMd.Core.Messaging
 
         private static WebMessage? ParseTabCommand(IncomingDto dto, WebMessageType type) =>
             dto.TabId is int id && id > 0 ? new WebMessage(type) { TabId = id } : null;
+
+        private static WebMessage? ParseRecentCommand(IncomingDto dto, WebMessageType type) =>
+            dto.Index is int index && index >= 0 && index < RecentFileList.MaxEntries
+            && dto.Revision is int revision && revision > 0
+                ? new WebMessage(type) { Index = index, Revision = revision }
+                : null;
 
         private static WebMessage? ParseEditorContent(IncomingDto dto)
         {
@@ -423,6 +451,12 @@ namespace JustMd.Core.Messaging
 
             [JsonPropertyName("word")]
             public string? Word { get; set; }
+
+            [JsonPropertyName("index")]
+            public int? Index { get; set; }
+
+            [JsonPropertyName("revision")]
+            public int? Revision { get; set; }
         }
     }
 
@@ -435,7 +469,7 @@ namespace JustMd.Core.Messaging
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         };
 
-        /// <summary>render | welcome | error | tabs | theme | outline | toggleOutline | copied | scrollTo | selectAll | flushState | edit | exitEdit | editorCommand | requestContent | saved | documentRenamed | externalChange | imagePicked | imagePasted | spellResult | spellSuggestions.</summary>
+        /// <summary>render | welcome | error | tabs | theme | outline | toggleOutline | copied | scrollTo | selectAll | flushState | edit | exitEdit | editorCommand | requestContent | saved | documentRenamed | externalChange | imagePicked | imagePasted | spellResult | spellSuggestions | recent | toggleRecent | selectionCopy.</summary>
         public string Type { get; set; } = string.Empty;
 
         /// <summary>Rendered (unsanitised) document HTML for "render"; the page sanitises it.</summary>
@@ -458,6 +492,7 @@ namespace JustMd.Core.Messaging
         /// <summary>Selected theme mode: "system", "light" or "dark".</summary>
         public string? Mode { get; set; }
 
+        /// <summary>For "outline" and "selectionCopy".</summary>
         public bool Visible { get; set; }
 
         /// <summary>Outline panel width for "outline".</summary>
@@ -489,7 +524,7 @@ namespace JustMd.Core.Messaging
 
         public int ActiveTabId { get; set; }
 
-        /// <summary>The tab's edit revision, for "edit" and "saved".</summary>
+        /// <summary>The tab's edit revision, for "edit" and "saved"; the list's own, for "recent".</summary>
         public int Revision { get; set; }
 
         /// <summary>Document body for "edit".</summary>
@@ -528,6 +563,9 @@ namespace JustMd.Core.Messaging
         /// <summary>Replacements for the word, for "spellSuggestions". Empty when there are none.</summary>
         public IReadOnlyList<string>? Suggestions { get; set; }
 
+        /// <summary>Recently opened files, newest first, for "recent". Empty when there are none.</summary>
+        public IReadOnlyList<RecentInfo>? Recent { get; set; }
+
         public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
     }
 
@@ -557,6 +595,14 @@ namespace JustMd.Core.Messaging
             Action = error.Action,
             Replacement = error.Replacement,
         };
+    }
+
+    /// <summary>One entry in the recent files menu.</summary>
+    public sealed class RecentInfo
+    {
+        public string Name { get; set; } = string.Empty;
+
+        public string Path { get; set; } = string.Empty;
     }
 
     /// <summary>One entry in the tab strip.</summary>
