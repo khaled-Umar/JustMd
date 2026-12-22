@@ -311,6 +311,68 @@ namespace JustMd.Tests
             Assert.Contains("\"html\":", json);
         }
 
+        // ---------- recent files and the copy button ----------
+
+        [Theory]
+        [InlineData("openRecent", WebMessageType.OpenRecent)]
+        [InlineData("removeRecent", WebMessageType.RemoveRecent)]
+        public void Recent_commands_need_an_index_in_range_and_a_revision(string type, WebMessageType expected)
+        {
+            string Json(string rest) => "{\"type\":\"" + type + "\"" + rest + "}";
+
+            WebMessage first = WebMessageParser.Parse(Json(",\"index\":0,\"revision\":3"))!;
+            Assert.Equal((expected, 0, 3), (first.Type, first.Index, first.Revision));
+            Assert.Equal(14, WebMessageParser.Parse(Json(",\"index\":14,\"revision\":1"))!.Index);
+
+            foreach (string rest in new[]
+                     {
+                         "",
+                         ",\"revision\":3",
+                         ",\"index\":null,\"revision\":3",
+                         ",\"index\":-1,\"revision\":3",
+                         ",\"index\":1.5,\"revision\":3",
+                         ",\"index\":\"0\",\"revision\":3",
+                         ",\"index\":15,\"revision\":3",
+                         ",\"index\":0",
+                         ",\"index\":0,\"revision\":0",
+                         ",\"index\":0,\"revision\":-1",
+                         ",\"index\":0,\"revision\":\"3\"",
+                         ",\"path\":\"C:\\\\x.md\"",
+                     })
+            {
+                Assert.Null(WebMessageParser.Parse(Json(rest)));
+            }
+        }
+
+        [Fact]
+        public void Clear_recent_parses()
+        {
+            Assert.Equal(WebMessageType.ClearRecent, WebMessageParser.Parse("{\"type\":\"clearRecent\"}")!.Type);
+        }
+
+        [Fact]
+        public void Recent_message_lists_names_and_paths()
+        {
+            Assert.Equal(
+                "{\"type\":\"recent\",\"revision\":3,\"recent\":[{\"name\":\"a.md\",\"path\":\"C:\\\\docs\\\\a.md\"}]}",
+                new HostMessage
+                {
+                    Type = "recent",
+                    Revision = 3,
+                    Recent = new[] { new RecentInfo { Name = "a.md", Path = @"C:\docs\a.md" } },
+                }.ToJson());
+            Assert.Equal(
+                "{\"type\":\"recent\",\"revision\":1,\"recent\":[]}",
+                new HostMessage { Type = "recent", Revision = 1, Recent = Array.Empty<RecentInfo>() }.ToJson());
+        }
+
+        [Fact]
+        public void Selection_copy_message_only_mentions_visible_when_on()
+        {
+            Assert.Equal("{\"type\":\"selectionCopy\",\"visible\":true}", new HostMessage { Type = "selectionCopy", Visible = true }.ToJson());
+            Assert.Equal("{\"type\":\"selectionCopy\"}", new HostMessage { Type = "selectionCopy", Visible = false }.ToJson());
+        }
+
         // ---------- spelling ----------
 
         private static string SpellCheckJson(params string[] blocks) =>

@@ -387,6 +387,9 @@ namespace JustMd
                 case Keys.Control | Keys.Shift | Keys.O:
                     return () => Post(new HostMessage { Type = "toggleOutline" });
 
+                case Keys.Control | Keys.H:
+                    return () => Post(new HostMessage { Type = "toggleRecent" });
+
                 // Browser shortcuts that make no sense in a document viewer: swallowed.
                 case Keys.Alt | Keys.Left:
                 case Keys.Alt | Keys.Right:
@@ -400,7 +403,6 @@ namespace JustMd
                 case Keys.Control | Keys.U:
                 case Keys.Control | Keys.Shift | Keys.N:
                 case Keys.Control | Keys.Shift | Keys.T:
-                case Keys.Control | Keys.H:
                 case Keys.Control | Keys.J:
                 case Keys.Control | Keys.D:
                 case Keys.Control | Keys.L:

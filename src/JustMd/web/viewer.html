@@ -29,6 +29,9 @@
       <button id="btn-open" class="icon-btn btn-new" type="button" title="Open files (Ctrl+O)" aria-label="Open files">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
+      <button id="btn-recent" class="icon-btn btn-new" type="button" title="Recent files (Ctrl+H)" aria-label="Recent files" aria-haspopup="menu" aria-expanded="false" aria-controls="pop-recent">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>
+      </button>
       <button id="btn-new" class="icon-btn btn-new needs-editor" type="button" title="New file (Ctrl+N)" aria-label="New file">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg>
       </button>
@@ -163,6 +166,7 @@
           <p class="state-hint">or drop files anywhere in this window &mdash; each opens in its own tab</p>
           <dl class="shortcuts">
             <div><dt><kbd>Ctrl</kbd>+<kbd>O</kbd></dt><dd>Open</dd></div>
+            <div><dt><kbd>Ctrl</kbd>+<kbd>H</kbd></dt><dd>Recent files</dd></div>
             <div class="needs-editor"><dt><kbd>Ctrl</kbd>+<kbd>N</kbd></dt><dd>New file</dd></div>
             <div class="needs-editor"><dt><kbd>F2</kbd></dt><dd>Edit</dd></div>
             <div><dt><kbd>Ctrl</kbd>+<kbd>W</kbd></dt><dd>Close tab</dd></div>
@@ -230,6 +234,13 @@
     <button id="pop-spelling-ignore" class="menu-item" type="button" role="menuitem">Ignore</button>
     <button id="pop-spelling-add" class="menu-item" type="button" role="menuitem">Add to dictionary</button>
   </div>
+
+  <div id="pop-recent" class="popover popover-menu recent-menu" role="menu" aria-label="Recent files" tabindex="-1" hidden>
+    <div id="pop-recent-items" class="menu-group"></div>
+    <button id="pop-recent-clear" class="menu-item" type="button" role="menuitem" tabindex="-1">Clear recent files</button>
+  </div>
+
+  <button id="selection-copy" class="code-copy selection-copy" type="button" title="Copy selection (Ctrl+C)" tabindex="-1" hidden></button>
 
   <div id="drop-overlay" class="drop-overlay" hidden>
     <div class="drop-card">Drop to open</div>

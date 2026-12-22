@@ -76,6 +76,14 @@ namespace JustMd.Core.Settings
         [JsonPropertyName("session")]
         public SessionState Session { get; set; } = new();
 
+        /// <summary>Recently opened files, newest first. Changed through <see cref="RecentFileList"/>.</summary>
+        [JsonPropertyName("recentFiles")]
+        public List<string> RecentFiles { get; set; } = new();
+
+        /// <summary>Show a Copy button next to selected text.</summary>
+        [JsonPropertyName("selectionCopyButton")]
+        public bool SelectionCopyButton { get; set; } = true;
+
         public static double ClampZoom(double zoom) =>
             double.IsNaN(zoom) || double.IsInfinity(zoom) || zoom <= 0
                 ? DefaultZoom
@@ -103,6 +111,8 @@ namespace JustMd.Core.Settings
             }
 
             Session.ActiveIndex = Session.Tabs.Count == 0 ? -1 : Math.Clamp(Session.ActiveIndex, 0, Session.Tabs.Count - 1);
+            RecentFiles ??= new List<string>();
+            RecentFileList.Normalize(RecentFiles);
             if (Window != null && !Window.IsUsable)
             {
                 Window = null;
@@ -117,6 +127,8 @@ namespace JustMd.Core.Settings
             OutlineWidth = OutlineWidth,
             Window = Window?.Clone(),
             Session = Session?.Clone() ?? new SessionState(),
+            RecentFiles = RecentFiles == null ? new List<string>() : new List<string>(RecentFiles),
+            SelectionCopyButton = SelectionCopyButton,
         };
     }
 

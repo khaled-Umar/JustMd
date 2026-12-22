@@ -106,6 +106,16 @@ namespace JustMd.Core.Settings
                     merged.Session = current.Session.Clone();
                 }
 
+                if (!RecentFileList.AreEqual(current.RecentFiles, baseline.RecentFiles))
+                {
+                    merged.RecentFiles = RecentFileList.Merge(current.RecentFiles, baseline.RecentFiles, merged.RecentFiles);
+                }
+
+                if (current.SelectionCopyButton != baseline.SelectionCopyButton)
+                {
+                    merged.SelectionCopyButton = current.SelectionCopyButton;
+                }
+
                 return Write(merged);
             }
         }

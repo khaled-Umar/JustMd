@@ -20,6 +20,9 @@
          arm64 PCs run it under x64 emulation. A plain `dotnet publish` without -r stays AnyCPU
          and also ships the WebView2 loader for each architecture under runtimes\. -->
     <SelfContained>false</SelfContained>
+    <!-- Precompiled code for the release package: faster start, slightly larger download. Needs a
+         runtime identifier, so a plain `dotnet publish` without -r skips it. -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- Don't ship the WebView2 IntelliSense XML files. -->

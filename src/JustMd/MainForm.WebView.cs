@@ -89,7 +89,7 @@ namespace JustMd
 #else
             settings.AreDevToolsEnabled = false;
 #endif
-            settings.AreDefaultContextMenusEnabled = true; // trimmed to Copy / Select all below
+            settings.AreDefaultContextMenusEnabled = true; // trimmed in OnContextMenuRequested
             settings.AreDefaultScriptDialogsEnabled = false;
             settings.AreHostObjectsAllowed = false;
             settings.IsWebMessageEnabled = true;
@@ -230,7 +230,7 @@ namespace JustMd
             }
         }
 
-        // ---------- context menu: Copy / Select all, plus editing commands in the editor ----------
+        // ---------- context menu: Copy / Select all and the Copy button switch, plus editing commands in the editor ----------
 
         private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
         {
@@ -256,6 +256,21 @@ namespace JustMd
                     "Select all", null, CoreWebView2ContextMenuItemKind.Command);
                 selectAll.CustomItemSelected += (_, _) => Post(new HostMessage { Type = "selectAll" });
                 items.Add(selectAll);
+            }
+
+            if (Core != null && !editable && _tabs.Active?.IsEditing != true)
+            {
+                CoreWebView2ContextMenuItem copyButton = Core.Environment.CreateContextMenuItem(
+                    "Show Copy button on selection", null, CoreWebView2ContextMenuItemKind.CheckBox);
+                copyButton.IsChecked = _settings.SelectionCopyButton;
+                copyButton.CustomItemSelected += (_, _) =>
+                {
+                    _settings.SelectionCopyButton = !_settings.SelectionCopyButton;
+                    ScheduleSave();
+                    PostSelectionCopy();
+                };
+                items.Add(Core.Environment.CreateContextMenuItem(string.Empty, null, CoreWebView2ContextMenuItemKind.Separator));
+                items.Add(copyButton);
             }
 
             if (items.Count == 0)
@@ -317,6 +332,8 @@ namespace JustMd
                     PostTheme();
                     Post(new HostMessage { Type = "outline", Visible = _settings.OutlineVisible, Width = _settings.OutlineWidth });
                     PostTabs();
+                    PostRecent();
+                    PostSelectionCopy();
                     ShowActiveTab(null);
                     if (editsLost)
                     {
@@ -458,6 +475,27 @@ namespace JustMd
                 case WebMessageType.SpellAdd:
                     HandleSpellingMessage(message);
                     break;
+
+                case WebMessageType.OpenRecent:
+                    if (RecentAt(message) is string toOpen)
+                    {
+                        OpenRecent(toOpen);
+                    }
+
+                    break;
+
+                case WebMessageType.RemoveRecent:
+                    if (RecentAt(message) is string toRemove)
+                    {
+                        RemoveRecent(toRemove);
+                    }
+
+                    break;
+
+                case WebMessageType.ClearRecent:
+                    _settings.RecentFiles.Clear();
+                    RecentChanged();
+                    break;
             }
         }
 
@@ -484,6 +522,8 @@ namespace JustMd
             Theme = _palette.CssName,
             Mode = _settings.Theme.ToString().ToLowerInvariant(),
         });
+
+        private void PostSelectionCopy() => Post(new HostMessage { Type = "selectionCopy", Visible = _settings.SelectionCopyButton });
 
         private static bool TrySetClipboard(string text)
         {
