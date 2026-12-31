@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using JustMd.Core.Tabs;
 
 namespace JustMd.Core.Settings
 {
@@ -93,7 +94,7 @@ namespace JustMd.Core.Settings
             width <= 0 ? DefaultOutlineWidth : Math.Clamp(width, MinOutlineWidth, MaxOutlineWidth);
 
         /// <summary>Repairs out-of-range values (hand-edited or corrupt files).</summary>
-        public void Normalize()
+        public void Normalize(DocumentKeys? keys = null)
         {
             if (!Enum.IsDefined(Theme))
             {
@@ -112,7 +113,7 @@ namespace JustMd.Core.Settings
 
             Session.ActiveIndex = Session.Tabs.Count == 0 ? -1 : Math.Clamp(Session.ActiveIndex, 0, Session.Tabs.Count - 1);
             RecentFiles ??= new List<string>();
-            RecentFileList.Normalize(RecentFiles);
+            RecentFileList.Normalize(RecentFiles, keys);
             if (Window != null && !Window.IsUsable)
             {
                 Window = null;

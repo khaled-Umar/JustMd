@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using JustMd.Core.Tabs;
 
 namespace JustMd.Core.Settings
 {
@@ -26,9 +27,14 @@ namespace JustMd.Core.Settings
             NumberHandling = JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.AllowNamedFloatingPointLiterals,
         };
 
-        public SettingsStore(string filePath)
+        private readonly DocumentKeys _keys;
+
+        /// <param name="filePath">The settings file.</param>
+        /// <param name="keys">Which document keys are kept; file paths only by default.</param>
+        public SettingsStore(string filePath, DocumentKeys? keys = null)
         {
             FilePath = filePath ?? throw new ArgumentNullException(nameof(filePath));
+            _keys = keys ?? DocumentKeys.FilePaths;
         }
 
         public string FilePath { get; }
@@ -120,10 +126,10 @@ namespace JustMd.Core.Settings
             }
         }
 
-        public static string Serialize(AppSettings settings)
+        public static string Serialize(AppSettings settings, DocumentKeys? keys = null)
         {
             AppSettings copy = settings.Clone();
-            copy.Normalize();
+            copy.Normalize(keys);
             return JsonSerializer.Serialize(copy, JsonOptions);
         }
 
@@ -156,7 +162,7 @@ namespace JustMd.Core.Settings
                     return ReadResult.Failed;
                 }
 
-                settings.Normalize();
+                settings.Normalize(_keys);
                 return ReadResult.Ok;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
@@ -180,7 +186,7 @@ namespace JustMd.Core.Settings
                     Directory.CreateDirectory(directory);
                 }
 
-                File.WriteAllText(tempPath, Serialize(settings), new UTF8Encoding(false));
+                File.WriteAllText(tempPath, Serialize(settings, _keys), new UTF8Encoding(false));
                 File.Move(tempPath, FilePath, overwrite: true);
                 return true;
             }

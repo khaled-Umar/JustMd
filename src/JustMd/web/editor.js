@@ -2,6 +2,8 @@
 // Nothing here enters edit mode by itself: the editor is only shown in response to an "edit"
 // message from the host, and the app bar's pencil button merely asks the host for one.
 //
+// Messages travel through host.js (window.JustMdHost); viewer.js passes on the ones meant for here.
+//
 // Host -> page: edit, exitEdit, editorCommand, requestContent, saved, documentRenamed,
 // externalChange, imagePicked, imagePasted, spellResult, spellSuggestions. The page keeps one entry per editing
 // tab (state, undo history, baseline), so background tabs can still be saved; only the shown tab
@@ -26,7 +28,7 @@
 
   var viewer = window.JustMdViewer;
   var PM = window.JustMdEditor;
-  var webview = window.chrome && window.chrome.webview ? window.chrome.webview : null;
+  var host = window.JustMdHost;
 
   if (!viewer) {
     return;
@@ -120,7 +122,7 @@
     var state = PM.EditorState.create({
       schema: PM.schema,
       doc: parsed.doc,
-      plugins: PM.basePlugins({ onEscape: onEscape, underWebView: !!webview }).concat(spellingPlugins(msg))
+      plugins: PM.basePlugins({ onEscape: onEscape, underWebView: host.kind === 'webview2' }).concat(spellingPlugins(msg))
     });
     return {
       tabId: msg.tabId,
@@ -1395,7 +1397,7 @@
     }, { passive: true });
   }
 
-  // ---------- dev only: plain browser, never under WebView2 ----------
+  // ---------- dev only: plain browser, never inside a host app ----------
 
   var DEV_FIXTURE = [
     '# Edit mode fixture',
@@ -1435,7 +1437,7 @@
   }
 
   init();
-  if (!webview && new URLSearchParams(window.location.search).has('devEdit')) {
+  if (!host.present && new URLSearchParams(window.location.search).has('devEdit')) {
     startDevMode();
   }
 })();

@@ -36,7 +36,7 @@ namespace JustMd.Core.Tabs
 
         public int Id { get; }
 
-        /// <summary>Normalised full path; null while the tab is untitled.</summary>
+        /// <summary>Normalised full path (or content URI, see <see cref="DocumentKeys"/>); null while the tab is untitled.</summary>
         public string? Path { get; internal set; }
 
         public bool IsUntitled => Path == null;
@@ -47,7 +47,11 @@ namespace JustMd.Core.Tabs
         /// <summary>File name of <see cref="Path"/>; empty while the tab is untitled.</summary>
         public string FileName => System.IO.Path.GetFileName(Path) ?? string.Empty;
 
-        public string DisplayName => IsUntitled ? "Untitled " + UntitledNumber : FileName;
+        /// <summary>Name to show instead of <see cref="FileName"/>, for a document whose key does not contain its name.</summary>
+        public string? Name { get; set; }
+
+        public string DisplayName =>
+            IsUntitled ? "Untitled " + UntitledNumber : string.IsNullOrEmpty(Name) ? FileName : Name;
 
         /// <summary>Last rendered (unsanitised) HTML, so switching back is instant.</summary>
         public string? CachedHtml { get; set; }
@@ -91,8 +95,15 @@ namespace JustMd.Core.Tabs
     public sealed class TabCollection
     {
         private readonly List<DocumentTab> _tabs = new();
+        private readonly DocumentKeys _keys;
         private int _nextId = 1;
         private int _nextUntitledNumber = 1;
+
+        /// <param name="keys">Which document keys are allowed; file paths only by default.</param>
+        public TabCollection(DocumentKeys? keys = null)
+        {
+            _keys = keys ?? DocumentKeys.FilePaths;
+        }
 
         public IReadOnlyList<DocumentTab> Tabs => _tabs;
 
@@ -109,7 +120,7 @@ namespace JustMd.Core.Tabs
         public DocumentTab? Open(string path, out bool alreadyOpen)
         {
             alreadyOpen = false;
-            string? normalized = DocumentPaths.Normalize(path);
+            string? normalized = _keys.Normalize(path);
             if (normalized == null)
             {
                 return null;
@@ -138,7 +149,7 @@ namespace JustMd.Core.Tabs
         /// <summary>
         /// Gives <paramref name="tab"/> a new path (first save or Save As). Another tab already
         /// showing that file is removed and returned as <paramref name="displaced"/>; the caller
-        /// disposes its watcher. Returns false, changing nothing, for an invalid path.
+        /// disposes its watcher. Clears <see cref="DocumentTab.Name"/>. Returns false, changing nothing, for an invalid path.
         /// </summary>
         public bool SetPath(DocumentTab tab, string path, out DocumentTab? displaced)
         {
@@ -148,7 +159,7 @@ namespace JustMd.Core.Tabs
                 throw new ArgumentException("The tab is not part of this collection.", nameof(tab));
             }
 
-            string? normalized = DocumentPaths.Normalize(path);
+            string? normalized = _keys.Normalize(path);
             if (normalized == null)
             {
                 return false;
@@ -162,13 +173,14 @@ namespace JustMd.Core.Tabs
             }
 
             tab.Path = normalized;
+            tab.Name = null;
             return true;
         }
 
         /// <summary>The tab showing <paramref name="path"/>. Untitled tabs have no path, so are never returned.</summary>
         public DocumentTab? Find(string? path)
         {
-            string? normalized = DocumentPaths.Normalize(path);
+            string? normalized = _keys.Normalize(path);
             return normalized == null
                 ? null
                 : _tabs.FirstOrDefault(t => string.Equals(t.Path, normalized, StringComparison.OrdinalIgnoreCase));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 
@@ -69,6 +70,25 @@ namespace JustMd.Core
         public string Suffix { get; }
 
         public string FullText => Prefix + Host + Suffix;
+    }
+
+    /// <summary>What the confirmation shown before opening an external link has to say about it.</summary>
+    public sealed class ExternalLinkInfo
+    {
+        internal ExternalLinkInfo(bool isMail, ExternalLinkParts parts, IReadOnlyList<string> warnings)
+        {
+            IsMail = isMail;
+            Parts = parts;
+            Warnings = warnings;
+        }
+
+        /// <summary>A mailto link; otherwise a web link.</summary>
+        public bool IsMail { get; }
+
+        public ExternalLinkParts Parts { get; }
+
+        /// <summary>Warnings about a misleading address, in display order; usually empty.</summary>
+        public IReadOnlyList<string> Warnings { get; }
     }
 
     /// <summary>
@@ -172,6 +192,26 @@ namespace JustMd.Core
             string port = uri.IsDefaultPort ? string.Empty : ":" + uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             string end = port + uri.GetComponents(UriComponents.PathAndQuery | UriComponents.Fragment, UriFormat.UriEscaped);
             return new ExternalLinkParts(start, host, end);
+        }
+
+        /// <summary>Describes an external URL for the confirmation dialog, including any warnings about its host.</summary>
+        public static ExternalLinkInfo Describe(Uri uri)
+        {
+            bool isMail = uri.Scheme == Uri.UriSchemeMailto;
+            ExternalLinkParts parts = GetDisplayParts(uri);
+            var warnings = new List<string>();
+
+            if (!string.Equals(uri.IdnHost, uri.Host, StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add("This name contains international characters. Its actual address is " + uri.IdnHost + ".");
+            }
+
+            if (!string.IsNullOrEmpty(uri.UserInfo) && !isMail)
+            {
+                warnings.Add("Note: the text before \"@\" is not the website. The link goes to " + parts.Host + ".");
+            }
+
+            return new ExternalLinkInfo(isMail, parts, warnings);
         }
 
         private static LinkTarget ClassifyLocal(string raw, string trimmed, string documentPath)
