@@ -89,8 +89,10 @@ namespace JustMd.Core.Settings
         /// Argument files are kept even if missing so the user sees an error tab for them.
         /// </summary>
         public static (IReadOnlyList<StartupTab> Tabs, int ActiveIndex) Build(
-            SessionState? session, IReadOnlyList<string> arguments, Func<string, bool> fileExists)
+            SessionState? session, IReadOnlyList<string> arguments, Func<string, bool> fileExists,
+            DocumentKeys? keys = null)
         {
+            keys ??= DocumentKeys.FilePaths;
             var tabs = new List<StartupTab>();
             int active = -1;
 
@@ -98,8 +100,8 @@ namespace JustMd.Core.Settings
             {
                 for (int i = 0; i < session.Tabs.Count && tabs.Count < SessionState.MaxTabs; i++)
                 {
-                    string? path = DocumentPaths.Normalize(session.Tabs[i]?.Path);
-                    if (path == null || !InstanceProtocol.IsAcceptablePath(path) || !fileExists(path) || IndexOf(tabs, path) >= 0)
+                    string? path = keys.Normalize(session.Tabs[i]?.Path);
+                    if (path == null || !keys.IsAcceptable(path) || !fileExists(path) || IndexOf(tabs, path) >= 0)
                     {
                         continue;
                     }
@@ -116,8 +118,8 @@ namespace JustMd.Core.Settings
 
             foreach (string argument in arguments)
             {
-                string? path = DocumentPaths.Normalize(argument);
-                if (path == null || !InstanceProtocol.IsAcceptablePath(path))
+                string? path = keys.Normalize(argument);
+                if (path == null || !keys.IsAcceptable(path))
                 {
                     continue;
                 }

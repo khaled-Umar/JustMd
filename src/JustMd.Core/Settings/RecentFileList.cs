@@ -11,9 +11,9 @@ namespace JustMd.Core.Settings
         public const int MaxEntries = 15;
 
         /// <summary>Puts a file at the front. Returns false, changing nothing, if the path is not acceptable or already first.</summary>
-        public static bool Add(List<string> files, string? path)
+        public static bool Add(List<string> files, string? path, DocumentKeys? keys = null)
         {
-            if (Clean(path) is not string file)
+            if (Clean(path, keys) is not string file)
             {
                 return false;
             }
@@ -35,9 +35,9 @@ namespace JustMd.Core.Settings
         }
 
         /// <summary>Returns false if the file was not in the list.</summary>
-        public static bool Remove(List<string> files, string? path)
+        public static bool Remove(List<string> files, string? path, DocumentKeys? keys = null)
         {
-            int index = Clean(path) is string file ? IndexOf(files, file) : -1;
+            int index = Clean(path, keys) is string file ? IndexOf(files, file) : -1;
             if (index < 0)
             {
                 return false;
@@ -48,12 +48,12 @@ namespace JustMd.Core.Settings
         }
 
         /// <summary>Drops empty, unacceptable and duplicate entries and anything over the limit (hand-edited files).</summary>
-        public static void Normalize(List<string> files)
+        public static void Normalize(List<string> files, DocumentKeys? keys = null)
         {
             var kept = new List<string>();
             foreach (string? entry in files)
             {
-                if (Clean(entry) is string file && IndexOf(kept, file) < 0)
+                if (Clean(entry, keys) is string file && IndexOf(kept, file) < 0)
                 {
                     kept.Add(file);
                 }
@@ -101,8 +101,11 @@ namespace JustMd.Core.Settings
             return result;
         }
 
-        private static string? Clean(string? path) =>
-            DocumentPaths.Normalize(path) is string file && InstanceProtocol.IsAcceptablePath(file) ? file : null;
+        private static string? Clean(string? path, DocumentKeys? keys)
+        {
+            keys ??= DocumentKeys.FilePaths;
+            return keys.Normalize(path) is string file && keys.IsAcceptable(file) ? file : null;
+        }
 
         private static int IndexOf(List<string> files, string path) =>
             files.FindIndex(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));

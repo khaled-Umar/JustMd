@@ -41,8 +41,9 @@ namespace JustMd
             _urlFont = new Font("Cascadia Mono", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
             _urlBoldFont = new Font(_urlFont, FontStyle.Bold);
 
-            bool isMail = uri.Scheme == Uri.UriSchemeMailto;
-            ExternalLinkParts parts = LinkClassifier.GetDisplayParts(uri);
+            ExternalLinkInfo info = LinkClassifier.Describe(uri);
+            bool isMail = info.IsMail;
+            ExternalLinkParts parts = info.Parts;
             Url = uri;
 
             Text = isMail ? "Send an email" : "Open external link";
@@ -85,18 +86,9 @@ namespace JustMd
             layout.Controls.Add(MakeLabel(isMail ? "EMAIL DOMAIN" : "WEBSITE", _captionFont, palette.Muted, width, S(18)));
             layout.Controls.Add(MakeLabel(parts.Host, _hostFont, palette.Accent, width, S(2)));
 
-            if (!string.Equals(uri.IdnHost, uri.Host, StringComparison.OrdinalIgnoreCase))
+            foreach (string warning in info.Warnings)
             {
-                layout.Controls.Add(MakeLabel(
-                    "This name contains international characters. Its actual address is " + uri.IdnHost + ".",
-                    _baseFont, palette.Warning, width, S(4)));
-            }
-
-            if (!string.IsNullOrEmpty(uri.UserInfo) && !isMail)
-            {
-                layout.Controls.Add(MakeLabel(
-                    "Note: the text before \"@\" is not the website. The link goes to " + parts.Host + ".",
-                    _baseFont, palette.Warning, width, S(4)));
+                layout.Controls.Add(MakeLabel(warning, _baseFont, palette.Warning, width, S(4)));
             }
 
             layout.Controls.Add(MakeLabel(isMail ? "FULL LINK" : "FULL ADDRESS", _captionFont, palette.Muted, width, S(16)));

@@ -201,5 +201,27 @@ namespace JustMd.Tests
             Assert.Equal("mailto:someone@", parts.Prefix);
             Assert.Equal("?subject=Hi", parts.Suffix);
         }
+
+        private const string UserInfoWarning = "Note: the text before \"@\" is not the website. The link goes to ";
+        private const string InternationalWarning = "This name contains international characters. Its actual address is ";
+
+        [Theory]
+        [InlineData("https://example.com/a", false, "example.com")]
+        [InlineData("https://b\u00FCcher.example/", false, "b\u00FCcher.example", InternationalWarning + "xn--bcher-kva.example.")]
+        [InlineData("https://bank.example@evil.example/", false, "evil.example", UserInfoWarning + "evil.example.")]
+        [InlineData("https://bank.example@b\u00FCcher.example/", false, "b\u00FCcher.example",
+            InternationalWarning + "xn--bcher-kva.example.", UserInfoWarning + "b\u00FCcher.example.")]
+        [InlineData("mailto:someone@example.com", true, "example.com")]
+        public void Describe_warns_about_misleading_hosts(string url, bool isMail, string host, params string[] warnings)
+        {
+            Assert.True(LinkClassifier.TryValidateExternal(url, out Uri? uri));
+
+            ExternalLinkInfo info = LinkClassifier.Describe(uri!);
+
+            Assert.Equal(isMail, info.IsMail);
+            Assert.Equal(host, info.Parts.Host);
+            Assert.Equal(LinkClassifier.GetDisplayParts(uri!).FullText, info.Parts.FullText);
+            Assert.Equal(warnings, info.Warnings);
+        }
     }
 }

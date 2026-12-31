@@ -1,11 +1,12 @@
 // JustMd page script.
-// The host (C#) sends rendered Markdown as HTML via web messages. That HTML comes from an
+// The host (C#) sends rendered Markdown as HTML via messages; host.js (window.JustMdHost) carries
+// them in both directions, whatever the platform. That HTML comes from an
 // untrusted document, so it is always sanitised with DOMPurify before it touches the DOM.
 // Links never navigate: every click is reported to the host, which decides what to do.
 (function () {
   'use strict';
 
-  var webview = window.chrome && window.chrome.webview ? window.chrome.webview : null;
+  var host = window.JustMdHost;
 
   // Must match MarkdownRenderer.HeadingIdPrefix in JustMd.Core.
   var HEADING_ID_PREFIX = 'user-content-';
@@ -100,15 +101,14 @@
   // ---------- host messaging ----------
 
   function post(message) {
-    if (webview) {
-      webview.postMessage(message);
+    if (host.present) {
+      host.post(message);
     } else if (devSink) {
       devSink(message);
     }
   }
 
-  function onHostMessage(event) {
-    var msg = event.data;
+  function onHostMessage(msg) {
     if (!msg || typeof msg.type !== 'string') {
       return;
     }
@@ -1371,7 +1371,7 @@
   function copyCode(button, text) {
     var id = ++copyCounter;
     pendingCopies[id] = button;
-    if (webview) {
+    if (host.present) {
       post({ type: 'copy', id: id, text: text });
     } else if (navigator.clipboard) {
       navigator.clipboard.writeText(text).then(
@@ -1641,8 +1641,8 @@
     dragDepth = 0;
     el.dropOverlay.hidden = true;
     var files = event.dataTransfer && event.dataTransfer.files;
-    if (files && files.length && webview && webview.postMessageWithAdditionalObjects) {
-      webview.postMessageWithAdditionalObjects({ type: 'drop' }, files);
+    if (files && files.length) {
+      host.postWithFiles({ type: 'drop' }, files);
     }
   }
 
@@ -1666,12 +1666,12 @@
       return fragment;
     },
     post: post,
-    receive: function (msg) { onHostMessage({ data: msg }); },
+    receive: onHostMessage,
     showEditor: showEditor,
     leaveEditor: leaveEditor,
     currentTabId: function () { return currentTabId; },
     setHooks: function (hooks) { editorHooks = hooks; },
-    setDevSink: function (sink) { devSink = webview ? null : sink; }
+    setDevSink: function (sink) { devSink = host.present ? null : sink; }
   };
 
   // ---------- startup ----------
@@ -1753,8 +1753,8 @@
     });
 
     setOutlineWidth(OUTLINE_DEFAULT, false);
-    if (webview) {
-      webview.addEventListener('message', onHostMessage);
+    if (host.present) {
+      host.onMessage(onHostMessage);
       // After every deferred script, so editor.js sees an "edit" sent in answer to "ready".
       document.addEventListener('DOMContentLoaded', function () { post({ type: 'ready' }); });
     } else {
