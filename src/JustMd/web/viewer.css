@@ -1153,6 +1153,11 @@ body.no-editor .needs-editor {
   display: none !important;
 }
 
+/* Buttons that stand in for keys an on-screen keyboard does not have. */
+.touch-only {
+  display: none;
+}
+
 .editbar {
   display: none;
   flex: 0 0 auto;
@@ -1623,6 +1628,216 @@ body.editing .editbar {
   border-radius: 6px;
   color: var(--subtle);
   font-size: 13px;
+}
+
+/* ---------- Android app (host.js sets the class) ---------- */
+
+/* App bar: only the tab strip gives way, the buttons keep their size. */
+
+.host-android .appbar {
+  gap: 4px;
+  padding: 0 4px;
+}
+
+.host-android .appbar-start,
+.host-android .appbar-end {
+  gap: 0;
+}
+
+.host-android .appbar-end,
+.host-android .icon-btn {
+  flex: none;
+}
+
+.host-android .appbar .icon-btn {
+  width: 36px;
+  height: 40px;
+}
+
+.host-android .tab-close {
+  width: 32px;
+  height: 32px;
+}
+
+/* Without a pointer to reveal it, the button of another tab would be an invisible tap target. */
+.host-android .tab:not(.active) .tab-close {
+  display: none;
+}
+
+.host-android .tab:not(.active) {
+  padding-right: 12px;
+}
+
+/* Edit bars: one row each that scrolls sideways. */
+
+.host-android .touch-only {
+  display: inline-flex;
+}
+
+.host-android .toolbar,
+.host-android .table-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.host-android .toolbar::-webkit-scrollbar,
+.host-android .table-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.host-android .toolbar {
+  padding: 4px 0 4px 8px;
+}
+
+.host-android .toolbar .icon-btn {
+  width: 40px;
+  height: 40px;
+}
+
+.host-android .toolbar-select {
+  flex: none;
+  height: 40px;
+}
+
+/* A tap then lands on the bar, which keeps the focus in the document. */
+.host-android .editbar button:disabled {
+  pointer-events: none;
+}
+
+.host-android .toolbar-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  flex: none;
+  gap: 4px;
+  padding: 0 6px;
+  border-left: 1px solid var(--border-muted);
+  background: var(--appbar-bg);
+}
+
+.host-android .editbar .btn-compact,
+.host-android .popover .btn-compact {
+  flex: none;
+  min-width: 40px;
+  height: 40px;
+}
+
+.host-android .toolbar-end .btn-compact {
+  padding: 0 8px;
+}
+
+.host-android #tb-save-as {
+  margin: 0 8px 0 6px;
+}
+
+/* In the flow: at full width it would otherwise cover a table at the very top of the document. */
+.host-android .table-bar {
+  position: static;
+  max-width: none;
+  padding: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--border-muted);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.host-android .banner-text {
+  flex: 1 0 100%;
+}
+
+.host-android .banner .btn-compact {
+  max-width: 100%;
+  height: auto;
+  min-height: 40px;
+}
+
+/* Popovers sit at the bottom edge, so they follow it when the on-screen keyboard moves it up. */
+
+.host-android .popover:not(.recent-menu) {
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  width: auto;
+  max-width: 480px;
+  max-height: calc(100vh - 16px);
+  margin: 0 auto;
+  overflow-y: auto;
+}
+
+.host-android .popover-field input {
+  height: 44px;
+  font-size: 16px;
+}
+
+.host-android #pop-image-browse {
+  display: none;
+}
+
+.host-android .menu-item {
+  min-height: 40px;
+}
+
+.host-android .recent-item {
+  padding-right: 44px;
+}
+
+.host-android .recent-remove {
+  top: calc(50% - 20px);
+  right: 0;
+  width: 40px;
+  height: 40px;
+  opacity: 1;
+}
+
+/* A phone on its side with the on-screen keyboard open. The width leaves out a small phone held
+   upright, whose page can be as low as this above the keyboard. */
+@media (max-height: 300px) and (min-width: 480px) {
+  .host-android body.editing .appbar {
+    display: none;
+  }
+
+  .host-android .popover:not(.popover-menu) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 6px 12px;
+    max-width: none;
+    padding: 6px 8px;
+  }
+
+  .host-android .popover-field input,
+  .host-android .popover .btn-compact {
+    height: 36px;
+  }
+
+  .host-android .popover-error {
+    grid-column: 1 / -1;
+  }
+
+  /* In reach even when an error message makes the popover scroll. */
+  .host-android .popover-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg);
+  }
+}
+
+/* The same place in the line as the small one, with more to tap. */
+.host-android #editor li.task-list-item > input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin-block: 2px 0;
+  margin-inline: -28px 4px;
+}
+
+.host-android .code-lang-field {
+  height: 32px;
+}
+
+.host-android .shortcuts,
+.host-android .state-hint {
+  display: none;
 }
 
 /* ---------- highlight.js tokens ---------- */

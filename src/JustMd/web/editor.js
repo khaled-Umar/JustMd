@@ -5,7 +5,7 @@
 // Messages travel through host.js (window.JustMdHost); viewer.js passes on the ones meant for here.
 //
 // Host -> page: edit, exitEdit, editorCommand, requestContent, saved, documentRenamed,
-// externalChange, imagePicked, imagePasted, spellResult, spellSuggestions. The page keeps one entry per editing
+// externalChange, imagePicked, imagePasted, spellResult, spellSuggestions, back. The page keeps one entry per editing
 // tab (state, undo history, baseline), so background tabs can still be saved; only the shown tab
 // has an EditorView.
 //
@@ -15,6 +15,13 @@
 //
 // requestContent is answered with editorContent { tabId, requestId, markdown, rtl }, or, when
 // there is nothing to hand over, with { tabId, requestId, error: 'tooLarge' | 'failed' } alone.
+// With peek: true the host only looks: a later "saved" still means the last request without it.
+//
+// "edit" may carry draft and draftRtl, unsaved work the host has kept. The editor then starts with
+// those, while markdown and rtl remain what is on disk, so the tab has unsaved changes at once. An
+// entry that is still here at the same revision is shown as it is, draft or not.
+//
+// back { } is Android's system Back and does what Escape does. Without a shown editor it does nothing.
 //
 // Spelling exists only when "edit" says spelling: true. The page then sends spellCheck and, from
 // its own menu, spellSuggest, spellIgnore and spellAdd; underlines change no text and no history.
@@ -22,7 +29,8 @@
 //
 // Page -> host for images: pickImage (the popover's Browse), and pasteImage on a Ctrl+V of an image.
 // The host reads the clipboard itself and answers pasteImage with imagePasted { tabId, src } for
-// saved bytes, or with imagePicked for files copied in Explorer.
+// saved bytes, or with imagePicked for files copied in Explorer. The Android app has no folder access
+// for either, so neither is sent there.
 (function () {
   'use strict';
 
@@ -49,7 +57,11 @@
     return;
   }
 
+  var ON_ANDROID = host.kind === 'android';
   var DIRTY_DELAY = 250;
+  // A tap sends mousedown and mouseup back to back, so there the browser reports the new selection
+  // only after the click has been handled.
+  var CLICK_SETTLE_DELAY = ON_ANDROID ? 50 : 0;
   // Must equal WebMessageParser.MaxMarkdownLength: the host rejects anything longer.
   var MAX_MARKDOWN_LENGTH = 8 * 1024 * 1024;
   // Must equal WebMessageParser.MaxSpellingBlocks, MaxSpellingBlockLength and MaxSpellingTextLength.
@@ -109,6 +121,7 @@
   var entries = new Map(); // tabId -> entry, see createEntry
   var activeId = 0;
   var view = null;
+  var scrollerHeight = 0; // Android only, see keepCaretInView
   var openPopover = null;
   var spellMenu = null; // what #pop-spelling is showing: { tabId, error, rect, requestId }
   var spellRequests = 0; // page-global, so an id is never reused across edit sessions
@@ -119,17 +132,20 @@
 
   function createEntry(msg) {
     var parsed = PM.parse(typeof msg.markdown === 'string' ? msg.markdown : '');
+    var draft = parseDraft(msg);
+    var start = draft || parsed;
     var state = PM.EditorState.create({
       schema: PM.schema,
-      doc: parsed.doc,
+      doc: start.doc,
       plugins: PM.basePlugins({ onEscape: onEscape, underWebView: host.kind === 'webview2' }).concat(spellingPlugins(msg))
     });
     return {
       tabId: msg.tabId,
       revision: msg.revision,
       state: state,
-      baseline: parsed.baseline,
-      rtl: !!msg.rtl,
+      // Of the text the editor starts with: its blocks refer to their own source lines, not the saved file's.
+      baseline: start.baseline,
+      rtl: draft ? !!msg.draftRtl : !!msg.rtl,
       nativeSpelling: msg.nativeSpelling === true,
       // What is on disk. Kept apart from the baseline: serialising against the original baseline
       // stays correct after a save, and the undo history survives it.
@@ -143,6 +159,37 @@
       externalChange: false,
       listed: false
     };
+  }
+
+  // The unsaved text to start with, or null to start with the saved one.
+  function parseDraft(msg) {
+    if (typeof msg.draft !== 'string') {
+      return null;
+    }
+    try {
+      return PM.parse(msg.draft);
+    } catch (e) {
+      console.error(e);
+    }
+    // Showing the saved text instead would look like "no unsaved changes", and the host would then
+    // drop its only copy of the draft. Keep the words, as one code block, even if the formatting is lost.
+    try {
+      var fence = '`'.repeat(Math.max(3, longestRun(msg.draft, '`') + 1));
+      return PM.parse(fence + '\n' + msg.draft + '\n' + fence + '\n');
+    } catch (e) {
+      console.error(e);
+      return null;
+    }
+  }
+
+  function longestRun(text, ch) {
+    var longest = 0;
+    var run = 0;
+    for (var i = 0; i < text.length; i++) {
+      run = text[i] === ch ? run + 1 : 0;
+      longest = Math.max(longest, run);
+    }
+    return longest;
   }
 
   function spellingPlugins(msg) {
@@ -248,6 +295,21 @@
     }
   }
 
+  // The on-screen keyboard and the table bar shrink the document: a caret that was visible must not
+  // end up behind them. One the user had scrolled away from stays where it is.
+  function keepCaretInView() {
+    var box = el.scroller.getBoundingClientRect();
+    var previous = scrollerHeight;
+    scrollerHeight = box.height;
+    if (!view || !view.hasFocus() || box.height >= previous) {
+      return;
+    }
+    var caret = caretRect();
+    if (caret.top - box.top < previous && caret.bottom > box.bottom) {
+      view.dispatch(view.state.tr.scrollIntoView());
+    }
+  }
+
   function applyDirection(entry) {
     if (entry.rtl) {
       el.editor.setAttribute('dir', 'rtl');
@@ -277,7 +339,7 @@
   function onEditorClick(editorView, pos, event) {
     var target = event.target;
     // The selection settles after this handler returns.
-    setTimeout(function () { showContextPopover(target); }, 0);
+    setTimeout(function () { showContextPopover(target); }, CLICK_SETTLE_DELAY);
     return false;
   }
 
@@ -306,6 +368,9 @@
   // An image is pasted as a file only when there is no text next to it, so that a selection copied
   // from Excel or Word (which also offer a picture of it) keeps pasting as text.
   function onPaste(editorView, event) {
+    if (ON_ANDROID) {
+      return false;
+    }
     var data = event.clipboardData;
     if (!data || (data.getData('text/plain') || '').trim() !== '' || !clipboardHasImage(data) || !PROBES.insertImage(editorView.state)) {
       return false;
@@ -826,6 +891,9 @@
   }
 
   function placePopover(popover, rect) {
+    if (ON_ANDROID) {
+      return; // viewer.css docks it to the bottom edge, which stays just above the on-screen keyboard
+    }
     var width = popover.offsetWidth;
     var height = popover.offsetHeight;
     var left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
@@ -1204,7 +1272,9 @@
       return;
     }
     // Typing can continue while the host writes the file; "saved" refers to this snapshot.
-    entry.pendingSave = { doc: entry.state.doc, rtl: entry.rtl };
+    if (msg.peek !== true) {
+      entry.pendingSave = { doc: entry.state.doc, rtl: entry.rtl };
+    }
     post({ type: 'editorContent', tabId: entry.tabId, requestId: msg.requestId, markdown: markdown, rtl: entry.rtl });
   }
 
@@ -1251,6 +1321,12 @@
     }
   }
 
+  function onBack() {
+    if (view) {
+      onEscape();
+    }
+  }
+
   function onHostMessage(msg) {
     switch (msg.type) {
       case 'edit': onEdit(msg); break;
@@ -1264,6 +1340,7 @@
       case 'imagePasted': onImagePasted(msg); break;
       case 'spellResult': onSpellResult(msg); break;
       case 'spellSuggestions': onSpellSuggestions(msg); break;
+      case 'back': onBack(); break;
     }
   }
 
@@ -1296,6 +1373,30 @@
 
   function bind(id, action) {
     document.getElementById(id).addEventListener('click', action);
+  }
+
+  // Losing the focus for a moment hides the on-screen keyboard. So nothing in the bars may take it,
+  // not even a near miss between two buttons, except the list of block styles, which needs the tap;
+  // nor may the buttons of a popover take it from the field being filled in.
+  function initTouch() {
+    [el.toolbar, el.tableBar].forEach(function (bar) {
+      bar.addEventListener('mousedown', function (e) {
+        if (!e.target.closest('select')) {
+          e.preventDefault();
+        }
+      });
+    });
+    [el.popLink, el.popImage, el.popTable].forEach(function (popover) {
+      popover.addEventListener('mousedown', function (e) {
+        if (e.target.closest('button')) {
+          e.preventDefault();
+        }
+      });
+    });
+    // Only Save and Done stay pinned: a third button would leave a phone hardly any room for the rest.
+    var saveAs = document.getElementById('tb-save-as');
+    el.toolbar.insertBefore(saveAs, saveAs.parentNode);
+    new ResizeObserver(keepCaretInView).observe(el.scroller);
   }
 
   function init() {
@@ -1362,7 +1463,9 @@
     bind('pop-link-remove', removeLink);
     bind('pop-link-open', openLink);
     bind('pop-image-apply', applyImage);
-    bind('pop-image-browse', currentTab('pickImage'));
+    if (!ON_ANDROID) {
+      bind('pop-image-browse', currentTab('pickImage'));
+    }
     bind('pop-table-apply', applyTable);
     bind('pop-spelling-ignore', function () { forgetWord('spellIgnore'); });
     bind('pop-spelling-add', function () { forgetWord('spellAdd'); });
@@ -1391,10 +1494,15 @@
       onEscape();
     });
     el.scroller.addEventListener('scroll', function () {
-      if (openPopover && !popoverHasFocus()) {
+      // On Android the document also scrolls when the on-screen keyboard appears, often because of
+      // the very tap that opened the popover, and a docked popover does not depend on it.
+      if (openPopover && !popoverHasFocus() && !ON_ANDROID) {
         closePopover(false);
       }
     }, { passive: true });
+    if (ON_ANDROID) {
+      initTouch();
+    }
   }
 
   // ---------- dev only: plain browser, never inside a host app ----------

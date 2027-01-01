@@ -57,8 +57,9 @@ namespace JustMd.Core.Editing
             return new DocumentText(frontMatter, leading, isRtl ? inner : trimmed, isRtl, newLine, encoding, text, trailingNewLines);
         }
 
-        public static DocumentText CreateEmpty() =>
-            new(string.Empty, string.Empty, string.Empty, false, "\r\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), string.Empty, 1);
+        /// <param name="newLine">The line ending a new document gets: Windows uses "\r\n", a phone "\n".</param>
+        public static DocumentText CreateEmpty(string newLine = "\r\n") =>
+            new(string.Empty, string.Empty, string.Empty, false, newLine == "\n" ? "\n" : "\r\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), string.Empty, 1);
 
         public DocumentText With(string body, bool isRtl) =>
             new(FrontMatter, _leadingBlankLines, TrimBlankLines(ToLf(body), out _), isRtl, NewLine, Encoding, _original, _trailingNewLines);

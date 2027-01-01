@@ -9,6 +9,8 @@
   var android = !webview && window.justmdHost && typeof window.justmdHost.post === 'function' ? window.justmdHost : null;
   var kind = webview ? 'webview2' : android ? 'android' : 'none';
 
+  document.documentElement.classList.add('host-' + kind); // for the styles that apply to one host only
+
   var listener = null;
   var queue = []; // messages that arrived before there was a listener
 

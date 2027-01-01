@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <RootNamespace>JustMd.Mobile</RootNamespace>
+    <AssemblyName>JustMd.Mobile</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <Description>A lightweight, fast Markdown viewer and editor for Android.</Description>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Permanent once the app is on a store. -->
+    <ApplicationId>io.github.khaledumar.justmd</ApplicationId>
+    <ApplicationTitle>JustMd</ApplicationTitle>
+    <ApplicationDisplayVersion>0.3.0</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidLinkTool>r8</AndroidLinkTool>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <ProjectReference Include="..\JustMd.Core\JustMd.Core.csproj" />
+    <ProjectReference Include="..\JustMd.Mobile.Core\JustMd.Mobile.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same page the Windows app shows, not a copy. -->
+    <MauiAsset Include="..\JustMd\web\**" LogicalName="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Linked under names that are valid Android resource names. The splash colour also has a night value in Platforms/Android/Resources. -->
+    <MauiIcon Include="..\..\assets\icon\icon-512.png" Link="appicon.png" ForegroundFile="..\..\assets\icon\icon-512.png" ForegroundScale="0.75" Color="#2563EB" />
+    <MauiSplashScreen Include="..\..\assets\icon\icon-256.png" Link="splash.png" Color="#FBFCFD" BaseSize="96,96" />
+  </ItemGroup>
+
+</Project>

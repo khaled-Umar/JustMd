@@ -469,7 +469,7 @@ namespace JustMd.Core.Messaging
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         };
 
-        /// <summary>render | welcome | error | tabs | theme | outline | toggleOutline | copied | scrollTo | selectAll | flushState | edit | exitEdit | editorCommand | requestContent | saved | documentRenamed | externalChange | imagePicked | imagePasted | spellResult | spellSuggestions | recent | toggleRecent | selectionCopy.</summary>
+        /// <summary>render | welcome | error | tabs | theme | outline | toggleOutline | copied | scrollTo | selectAll | flushState | edit | exitEdit | editorCommand | requestContent | saved | documentRenamed | externalChange | imagePicked | imagePasted | spellResult | spellSuggestions | recent | toggleRecent | selectionCopy | back (mobile: the system Back button while a tab is being edited).</summary>
         public string Type { get; set; } = string.Empty;
 
         /// <summary>Rendered (unsanitised) document HTML for "render"; the page sanitises it.</summary>
@@ -535,6 +535,18 @@ namespace JustMd.Core.Messaging
 
         /// <summary>The tab has no file yet, for "edit".</summary>
         public bool Untitled { get; set; }
+
+        /// <summary>
+        /// For "edit", mobile only: unsaved text recovered from a draft. The editor shows it, while
+        /// <see cref="Markdown"/> stays the saved state it is compared with, so the tab starts with unsaved changes.
+        /// </summary>
+        public string? Draft { get; set; }
+
+        /// <summary>The direction that goes with <see cref="Draft"/>.</summary>
+        public bool DraftRtl { get; set; }
+
+        /// <summary>For "requestContent": the host only looks at the text. The page must not treat the answer as the snapshot a later "saved" refers to.</summary>
+        public bool Peek { get; set; }
 
         /// <summary>Command name for "editorCommand".</summary>
         public string? Command { get; set; }

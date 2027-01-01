@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>JustMd.Mobile.Core</RootNamespace>
+    <AssemblyName>JustMd.Mobile.Core</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Description>Platform-neutral shell logic for the JustMd mobile apps.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JustMd.Core\JustMd.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="JustMd.Tests" />
+  </ItemGroup>
+
+</Project>

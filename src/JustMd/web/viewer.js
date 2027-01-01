@@ -134,6 +134,14 @@
       case 'selectAll': selectAllContent(); break;
       case 'recent': updateRecent(msg); break;
       case 'toggleRecent': toggleRecentMenu(); break;
+      case 'back':
+        // Android's Back closes this menu first, as Escape does; otherwise it is the editor's to handle.
+        if (!el.popRecent.hidden) {
+          closeRecentMenu(true);
+        } else if (editorHooks) {
+          editorHooks.message(msg);
+        }
+        break;
       case 'selectionCopy':
         selectionCopy.enabled = !!msg.visible;
         refreshSelectionCopy();
@@ -296,6 +304,8 @@
 
   var CLOSE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
 
+  var activeTab = null; // the element of the active tab
+
   function renderTabs(tabs, activeId) {
     el.tabs.replaceChildren();
     el.appTitle.hidden = tabs.length > 0;
@@ -361,8 +371,13 @@
       el.tabs.appendChild(item);
     });
 
-    if (activeElement) {
-      scrollTabIntoView(activeElement);
+    activeTab = activeElement;
+    showActiveTab();
+  }
+
+  function showActiveTab() {
+    if (activeTab) {
+      scrollTabIntoView(activeTab);
     }
   }
 
@@ -617,7 +632,15 @@
         closeRecentMenu(false);
       }
     }, true);
-    window.addEventListener('resize', function () { closeRecentMenu(true); });
+    window.addEventListener('resize', function () {
+      if (host.kind !== 'android') {
+        closeRecentMenu(true);
+      } else if (!el.popRecent.hidden) {
+        // Opening the menu takes the focus from the editor, which hides the on-screen keyboard and
+        // resizes the page: closing here would make the menu vanish as soon as it is opened.
+        placeRecentMenu();
+      }
+    });
   }
 
   function selectAllContent() {
@@ -1723,6 +1746,12 @@
         e.preventDefault();
       }
     }, { passive: false });
+
+    if (host.kind === 'android') {
+      // The strip is narrow enough there for the Edit button, which appears with the document and
+      // so after the tabs, to push the end of the active tab out of view.
+      new ResizeObserver(showActiveTab).observe(el.tabs);
+    }
 
     el.outlineTree.addEventListener('keydown', onTreeKeyDown);
     el.outlineTree.addEventListener('focusin', function (e) {
