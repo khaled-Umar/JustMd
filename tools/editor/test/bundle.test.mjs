@@ -85,6 +85,14 @@ test('the bundle exposes the spelling plugin', () => {
   assert.ok(spelling.key);
 });
 
+test('the bundle exposes the plain-text editor', () => {
+  const sandbox = {};
+  vm.runInNewContext(bundle, sandbox);
+  const { plain } = sandbox.JustMdEditor;
+  assert.deepEqual(Object.keys(plain).sort(), ['parse', 'plugins', 'schema', 'serialize']);
+  assert.equal(plain.serialize(plain.parse('a\n\n\tb ')), 'a\n\n\tb ');
+});
+
 test('the bundle exposes the link and image rules the page relies on', () => {
   const sandbox = {};
   vm.runInNewContext(bundle, sandbox);

@@ -8,8 +8,9 @@ import vm from 'node:vm';
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'src', 'JustMd', 'web');
 const source = readFileSync(join(web, 'host.js'), 'utf8');
 
-function load(window) {
-  vm.runInNewContext(source, { window });
+function load(window, classes = []) {
+  const document = { documentElement: { classList: { add: (name) => classes.push(name) } } };
+  vm.runInNewContext(source, { window, document, URLSearchParams });
   return window.JustMdHost;
 }
 
@@ -132,4 +133,26 @@ test('none: a plain browser has no host', () => {
     assert.doesNotThrow(() => host.post({ type: 'ready' }));
     assert.equal(host.postWithFiles({ type: 'drop' }, [{}]), false);
   }
+});
+
+test('devHost=android stands in for the Android app only where there is no host', () => {
+  const location = { search: '?devEdit=1&devHost=android' };
+  const classes = [];
+  const host = load({ location }, classes);
+  assert.deepEqual([host.kind, host.present, classes], ['android', false, ['host-android']]);
+  assert.doesNotThrow(() => host.post({ type: 'ready' }));
+  assert.equal(load({ location, chrome: { webview: fakeWebView().webview } }).kind, 'webview2');
+  assert.equal(load({ location, justmdHost: { post: () => {} } }).present, true);
+  assert.equal(load({ location: { search: '?devHost=other' } }).kind, 'none');
+});
+
+test('the page gets a class naming its host', () => {
+  const classesOf = (window) => {
+    const classes = [];
+    load(window, classes);
+    return classes;
+  };
+  assert.deepEqual(classesOf({ chrome: { webview: fakeWebView().webview } }), ['host-webview2']);
+  assert.deepEqual(classesOf({ justmdHost: { post: () => {} } }), ['host-android']);
+  assert.deepEqual(classesOf({}), ['host-none']);
 });

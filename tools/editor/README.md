@@ -56,7 +56,7 @@ serialize(doc, baseline) -> string            // LF-only
 isSafeHref(href) -> boolean                   // the link rule of the schema and of setLink
 isSafeImageSrc(src) -> boolean                // the image rule of the schema, insertImage and updateImage
 schema, EditorState, EditorView, Plugin, PluginKey, TextSelection, keymap, history, undo, redo
-basePlugins({ onEscape, underWebView }) -> Plugin[]   // keymap (Ctrl bindings only when !underWebView), history, dropCursor, gapCursor, tableEditing, columnResizing
+basePlugins({ onEscape, underWebView }) -> Plugin[]   // keymap (Ctrl bindings only when !underWebView), history, dropCursor, gapCursor, tableEditing, columnResizing, and the parser that keeps line breaks when the view reads typed text from the DOM
 commands: { setParagraph, setHeading(level), toggleBold, toggleItalic, toggleStrike, toggleCode,
   toggleBulletList, toggleOrderedList, toggleTaskList, toggleBlockquote, setCodeBlock,
   insertTable(rows, cols), insertHorizontalRule, setLink({href, title}), removeLink,
@@ -75,7 +75,20 @@ spelling: {
   clearWord(state, word, language) -> Transaction | null,
   replace(state, error, text) -> Transaction | null,         // text '' deletes the word and one space before it
   suggestions(list) -> string[] }             // the usable part of what the host offered, at most 8
+plain: {                                      // plain-text documents (.txt), see "Plain text"
+  schema,                                     // doc of lines; a line holds text only and has no marks
+  parse(text) -> doc,                         // split on \n; '' is one empty line
+  serialize(doc) -> string,                   // the lines joined with \n
+  plugins({ onEscape, underWebView }) -> Plugin[] }   // keymap (undo and redo only when !underWebView), history, clipboard
 ```
+
+### Plain text
+
+`plain` edits a text file without reading anything into it. `plain.serialize(plain.parse(text)) === text` for every text with LF line ends, and there is no baseline. A line renders as `<p dir="auto">`, so each line takes its own direction.
+
+Enter and Shift+Enter both start a new line; there are no Markdown shortcuts. Pasting always inserts the clipboard's plain text, with every line break and empty line, even where HTML is offered too; only without any plain text are the lines taken from the HTML. Copying gives the lines joined with `\n`.
+
+The rest of this object belongs to the Markdown schema: do not run `commands` (except `undo` and `redo`), `queries` or `spelling` on a plain state.
 
 Notes for callers:
 

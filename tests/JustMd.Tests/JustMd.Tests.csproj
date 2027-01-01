@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\JustMd.Core\JustMd.Core.csproj" />
+    <ProjectReference Include="..\..\src\JustMd.Mobile.Core\JustMd.Mobile.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

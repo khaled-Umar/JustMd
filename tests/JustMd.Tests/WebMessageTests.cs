@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using JustMd.Core.Messaging;
+using JustMd.Core.Settings;
 using JustMd.Core.Spelling;
 
 namespace JustMd.Tests
@@ -86,6 +87,29 @@ namespace JustMd.Tests
         public void Parses_new_file_without_a_tab()
         {
             Assert.Equal(WebMessageType.NewFile, WebMessageParser.Parse("{\"type\":\"newFile\"}")!.Type);
+        }
+
+        [Theory]
+        [InlineData("", null)]
+        [InlineData(",\"format\":\"txt\"", true)]
+        [InlineData(",\"format\":\"md\"", false)]
+        [InlineData(",\"format\":\"TXT\"", null)]
+        [InlineData(",\"format\":null", null)]
+        public void Parses_the_format_of_new_file_and_save_as(string format, bool? plain)
+        {
+            Assert.Equal(plain, WebMessageParser.Parse("{\"type\":\"newFile\"" + format + "}")!.Plain);
+            WebMessage saveAs = WebMessageParser.Parse("{\"type\":\"saveAs\",\"tabId\":3" + format + "}")!;
+            Assert.Equal((3, plain), (saveAs.TabId, saveAs.Plain));
+        }
+
+        [Fact]
+        public void Plain_is_in_the_json_only_when_set()
+        {
+            Assert.Equal("{\"type\":\"render\",\"plain\":true}", new HostMessage { Type = "render", Plain = true }.ToJson());
+            Assert.Equal("{\"type\":\"render\"}", new HostMessage { Type = "render" }.ToJson());
+            Assert.Equal(
+                "{\"type\":\"tabs\",\"tabs\":[{\"id\":1,\"name\":\"a.txt\",\"path\":\"\",\"plain\":true},{\"id\":2,\"name\":\"a.md\",\"path\":\"\"}]}",
+                new HostMessage { Type = "tabs", Tabs = new[] { new TabInfo { Id = 1, Name = "a.txt", Plain = true }, new TabInfo { Id = 2, Name = "a.md" } } }.ToJson());
         }
 
         [Theory]
@@ -364,6 +388,83 @@ namespace JustMd.Tests
             Assert.Equal(
                 "{\"type\":\"recent\",\"revision\":1,\"recent\":[]}",
                 new HostMessage { Type = "recent", Revision = 1, Recent = Array.Empty<RecentInfo>() }.ToJson());
+        }
+
+        [Fact]
+        public void Recent_message_mentions_open_only_for_an_open_file()
+        {
+            Assert.Equal(
+                "{\"type\":\"recent\",\"revision\":1,\"recent\":[{\"name\":\"a.md\",\"path\":\"a.md\",\"open\":true},{\"name\":\"b.md\",\"path\":\"b.md\"}]}",
+                new HostMessage
+                {
+                    Type = "recent",
+                    Revision = 1,
+                    Recent = new[] { new RecentInfo { Name = "a.md", Path = "a.md", Open = true }, new RecentInfo { Name = "b.md", Path = "b.md" } },
+                }.ToJson());
+        }
+
+        // ---------- mobile ----------
+
+        [Theory]
+        [InlineData("1", 1)]
+        [InlineData("1.15", 1.15)]
+        [InlineData("0.01", 0.01)]
+        [InlineData("40", 40)]
+        public void Parses_a_text_size(string zoom, double expected)
+        {
+            WebMessage message = WebMessageParser.Parse("{\"type\":\"setZoom\",\"zoom\":" + zoom + "}")!;
+
+            Assert.Equal((WebMessageType.SetZoom, expected), (message.Type, message.Zoom));
+        }
+
+        [Theory]
+        [InlineData("system", ThemeMode.System)]
+        [InlineData("light", ThemeMode.Light)]
+        [InlineData("dark", ThemeMode.Dark)]
+        public void Parses_a_theme(string mode, ThemeMode expected)
+        {
+            WebMessage message = WebMessageParser.Parse("{\"type\":\"setTheme\",\"mode\":\"" + mode + "\"}")!;
+
+            Assert.Equal((WebMessageType.SetTheme, expected), (message.Type, message.Theme));
+        }
+
+        [Theory]
+        [InlineData("true", true)]
+        [InlineData("false", false)]
+        public void Parses_an_overlay(string open, bool expected)
+        {
+            WebMessage message = WebMessageParser.Parse("{\"type\":\"overlay\",\"open\":" + open + "}")!;
+
+            Assert.Equal((WebMessageType.Overlay, expected), (message.Type, message.Open));
+        }
+
+        [Theory]
+        [InlineData("{\"type\":\"setZoom\"}")]
+        [InlineData("{\"type\":\"setZoom\",\"zoom\":null}")]
+        [InlineData("{\"type\":\"setZoom\",\"zoom\":0}")]
+        [InlineData("{\"type\":\"setZoom\",\"zoom\":-1}")]
+        [InlineData("{\"type\":\"setZoom\",\"zoom\":1e999}")]
+        [InlineData("{\"type\":\"setZoom\",\"zoom\":\"1\"}")]
+        [InlineData("{\"type\":\"setTheme\"}")]
+        [InlineData("{\"type\":\"setTheme\",\"mode\":null}")]
+        [InlineData("{\"type\":\"setTheme\",\"mode\":\"\"}")]
+        [InlineData("{\"type\":\"setTheme\",\"mode\":\"Dark\"}")]
+        [InlineData("{\"type\":\"setTheme\",\"mode\":\"1\"}")]
+        [InlineData("{\"type\":\"setTheme\",\"mode\":1}")]
+        [InlineData("{\"type\":\"overlay\"}")]
+        [InlineData("{\"type\":\"overlay\",\"open\":null}")]
+        [InlineData("{\"type\":\"overlay\",\"open\":1}")]
+        [InlineData("{\"type\":\"overlay\",\"open\":\"true\"}")]
+        public void Rejects_invalid_mobile_messages(string json)
+        {
+            Assert.Null(WebMessageParser.Parse(json));
+        }
+
+        [Fact]
+        public void Zoom_message_carries_the_number()
+        {
+            Assert.Equal("{\"type\":\"zoom\",\"zoom\":1.15}", new HostMessage { Type = "zoom", Zoom = 1.15 }.ToJson());
+            Assert.Equal("{\"type\":\"zoom\",\"zoom\":1}", new HostMessage { Type = "zoom", Zoom = 1 }.ToJson());
         }
 
         [Fact]

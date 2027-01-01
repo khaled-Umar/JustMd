@@ -81,6 +81,9 @@
   --hl-del-bg: #67060c;
 }
 
+/* Rules for :hover leave out the Android app, where the style would stay on after a tap. The
+   :where() gives them no extra weight. */
+
 /* ---------- Base & app shell ---------- */
 
 *,
@@ -209,7 +212,7 @@ svg {
   outline: none;
 }
 
-.tab:hover {
+:where(:root:not(.host-android)) .tab:hover {
   background: var(--surface-hover);
   color: var(--fg);
 }
@@ -276,13 +279,13 @@ svg {
   opacity: 0;
 }
 
-.tab:hover .tab-close,
+:where(:root:not(.host-android)) .tab:hover .tab-close,
 .tab.active .tab-close,
 .tab:focus-within .tab-close {
   opacity: 1;
 }
 
-.tab-close:hover {
+:where(:root:not(.host-android)) .tab-close:hover {
   background: var(--border-muted);
   color: var(--fg);
 }
@@ -339,8 +342,8 @@ svg {
   color: var(--muted);
 }
 
-.btn:hover,
-.icon-btn:hover {
+:where(:root:not(.host-android)) .btn:hover,
+:where(:root:not(.host-android)) .icon-btn:hover {
   background: var(--surface-hover);
   color: var(--fg);
 }
@@ -377,7 +380,7 @@ svg {
   font-weight: 600;
 }
 
-.btn-primary:hover {
+:where(:root:not(.host-android)) .btn-primary:hover {
   border-color: var(--accent-hover);
   background: var(--accent-hover);
   color: var(--accent-fg);
@@ -505,7 +508,7 @@ body.editing .outline-resizer {
   cursor: pointer;
 }
 
-.tree-row:hover {
+:where(:root:not(.host-android)) .tree-row:hover {
   background: var(--surface-hover);
   color: var(--fg);
 }
@@ -537,7 +540,7 @@ body.editing .outline-resizer {
   color: var(--subtle);
 }
 
-.tree-toggle:hover {
+:where(:root:not(.host-android)) .tree-toggle:hover {
   background: var(--border-muted);
   color: var(--fg);
 }
@@ -809,7 +812,7 @@ kbd {
   text-underline-offset: 0.2em;
 }
 
-.markdown-body a:hover {
+:where(:root:not(.host-android)) .markdown-body a:hover {
   text-decoration: underline;
 }
 
@@ -1023,7 +1026,7 @@ kbd {
   user-select: none; /* keeps the button label out of copied text */
 }
 
-.code-block:hover .code-tools,
+:where(:root:not(.host-android)) .code-block:hover .code-tools,
 .code-block:focus-within .code-tools,
 .code-tools.show {
   opacity: 1;
@@ -1059,7 +1062,7 @@ kbd {
   height: 14px;
 }
 
-.code-copy:hover {
+:where(:root:not(.host-android)) .code-copy:hover {
   background: var(--surface-hover);
   color: var(--fg);
 }
@@ -1151,6 +1154,16 @@ kbd {
 
 body.no-editor .needs-editor {
   display: none !important;
+}
+
+/* Buttons that stand in for keys an on-screen keyboard does not have. */
+.touch-only {
+  display: none;
+}
+
+/* The phone layout's own elements. The sheets are "hidden" until they are opened there. */
+.android-only {
+  display: none;
 }
 
 .editbar {
@@ -1339,7 +1352,7 @@ body.editing .editbar {
   cursor: pointer;
 }
 
-.menu-item:hover,
+:where(:root:not(.host-android)) .menu-item:hover,
 .menu-item:focus-visible {
   background: var(--surface-hover);
   outline: none;
@@ -1413,12 +1426,12 @@ body.editing .editbar {
   opacity: 0;
 }
 
-.recent-row:hover .recent-remove,
+:where(:root:not(.host-android)) .recent-row:hover .recent-remove,
 .recent-row:focus-within .recent-remove {
   opacity: 1;
 }
 
-.recent-remove:hover {
+:where(:root:not(.host-android)) .recent-remove:hover {
   background: var(--border);
   color: var(--fg);
 }
@@ -1533,7 +1546,7 @@ body.editing .editbar {
   text-align: right;
 }
 
-.code-block:hover .code-lang-field,
+:where(:root:not(.host-android)) .code-block:hover .code-lang-field,
 .code-lang-field:focus {
   border-color: var(--border);
   background: var(--bg);
@@ -1623,6 +1636,1109 @@ body.editing .editbar {
   border-radius: 6px;
   color: var(--subtle);
   font-size: 13px;
+}
+
+/* ---------- Android app (host.js sets the class) ---------- */
+
+.host-android {
+  --sheet-bg: #ffffff;
+  --scrim: rgba(15, 23, 42, 0.4);
+  --pressed: rgba(31, 35, 40, 0.1);
+  -webkit-tap-highlight-color: transparent; /* every control has a pressed style of its own */
+}
+
+.host-android[data-theme="dark"] {
+  --sheet-bg: #1c232d;
+  --scrim: rgba(0, 0, 0, 0.65);
+  --pressed: rgba(230, 237, 243, 0.14);
+}
+
+/* App bar: the desktop's tabs and file, edit and theme buttons give way to the sheets. */
+
+.host-android .appbar {
+  gap: 0;
+  height: auto;
+  min-height: 56px;
+  padding: 0 4px;
+}
+
+.host-android .appbar-start,
+.host-android .appbar-end {
+  gap: 0;
+}
+
+.host-android .appbar-end,
+.host-android .icon-btn {
+  flex: none;
+}
+
+.host-android .appbar .icon-btn {
+  width: 48px;
+  height: 48px;
+}
+
+.host-android .icon-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.host-android :is(#tabs, #btn-open, #btn-recent, #btn-new, #btn-edit, #btn-theme, .shortcuts, .state-hint),
+.host-android body:is(.no-document, .editing) #btn-outline,
+.host-android body.editing #btn-docs,
+.host-android .not-android {
+  display: none;
+}
+
+.host-android .banner .android-only {
+  display: inline;
+}
+
+.host-android .app-title {
+  padding-left: 12px;
+  font-size: 16px;
+}
+
+.host-android .one-line {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.host-android .doc-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+}
+
+.host-android :is(#btn-docs, #btn-more) {
+  display: inline-flex;
+}
+
+.host-android #btn-docs {
+  position: relative;
+}
+
+.host-android .docs-count {
+  min-width: 24px;
+  padding: 0 4px;
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.host-android .docs-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--appbar-bg);
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.host-android .ico-dots {
+  stroke-width: 4;
+}
+
+/* While editing: Finish editing, the name with a dot when there are unsaved changes, Save, More. */
+
+.host-android body.editing :is(#btn-finish, #btn-save) {
+  display: inline-flex;
+}
+
+.host-android .doc-name-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.host-android #btn-save {
+  flex: none;
+  height: auto;
+  min-width: 64px;
+  min-height: 48px;
+  margin: 4px 0;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Edit: a floating button, or one in the app bar when the page is too low to spare the corner. */
+
+.host-android .edit-float {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow: var(--shadow);
+}
+
+.host-android .edit-float svg {
+  width: 24px;
+  height: 24px;
+}
+
+.host-android body.overlay-open .edit-float {
+  display: none;
+}
+
+@media (max-height: 419.98px) {
+  .host-android .edit-float {
+    display: none;
+  }
+
+  .host-android body:not(.editing) #btn-edit:not(:disabled) {
+    display: inline-flex;
+  }
+}
+
+/* Document */
+
+.host-android .scroller {
+  overflow-x: hidden;
+}
+
+.host-android .markdown-body {
+  --doc-size: 18px;
+  --doc-side: 20px;
+  max-width: calc(720px + 2 * var(--doc-side));
+  padding: 20px var(--doc-side) 96px;
+  font-size: calc(var(--doc-size) * var(--doc-zoom, 1));
+  line-height: 1.65;
+}
+
+.host-android #editor {
+  padding-bottom: 24px;
+}
+
+@media (max-width: 359.98px) {
+  .host-android .markdown-body {
+    --doc-size: 17px;
+    --doc-side: 16px;
+  }
+}
+
+/* The steps of ZOOM_STEPS in viewer.js. */
+.host-android[data-zoom="85"] .markdown-body { --doc-zoom: 0.85; }
+.host-android[data-zoom="100"] .markdown-body { --doc-zoom: 1; }
+.host-android[data-zoom="115"] .markdown-body { --doc-zoom: 1.15; }
+.host-android[data-zoom="130"] .markdown-body { --doc-zoom: 1.3; }
+.host-android[data-zoom="150"] .markdown-body { --doc-zoom: 1.5; }
+.host-android[data-zoom="175"] .markdown-body { --doc-zoom: 1.75; }
+
+.host-android .markdown-body h1 { font-size: 1.7em; }
+.host-android .markdown-body h2 { font-size: 1.4em; }
+.host-android .markdown-body h3 { font-size: 1.2em; }
+.host-android .markdown-body h4 { font-size: 1.05em; }
+.host-android .markdown-body :is(h5, h6) { font-size: 1em; }
+
+.host-android .markdown-body :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.host-android .markdown-body blockquote {
+  padding: 0 12px;
+}
+
+.host-android .markdown-body .markdown-alert {
+  padding: 8px 12px;
+}
+
+/* A right-to-left document: the editor's own root, or the <div dir="rtl"> around a rendered one. */
+
+.host-android #editor[dir="rtl"],
+.host-android .markdown-body div[dir="rtl"] {
+  line-height: 1.8;
+}
+
+.host-android #editor[dir="rtl"] :is(h1, h2, h3, h4, h5, h6),
+.host-android .markdown-body [dir="rtl"] :is(h1, h2, h3, h4, h5, h6) {
+  letter-spacing: 0;
+}
+
+.host-android #content > div[dir="rtl"]:first-child > :first-child {
+  margin-top: 0;
+}
+
+/* A plain-text document: the host's <div class="plain-text"> around its lines, or the editor's own root,
+   which must wrap them alike. Hence pre-wrap and no ligatures here, as the editor has none. */
+
+.host-android .plain-text {
+  white-space: pre-wrap;
+  tab-size: 4;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+}
+
+.host-android .markdown-body.plain-text p,
+.host-android .markdown-body .plain-text p {
+  margin: 0;
+}
+
+/* Code: a strip with the language and Copy above it (in the editor, the language field), always shown
+   and always left to right. */
+
+.host-android :is(#content, #editor) .code-block {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+  background: var(--code-bg);
+  direction: ltr;
+}
+
+.host-android :is(#content, #editor) .code-block > pre {
+  border: 0;
+  padding: 12px;
+}
+
+.host-android #content .code-tools {
+  position: static;
+  order: -1;
+  min-height: 40px;
+  padding-left: 12px;
+  border-bottom: 1px solid var(--border-muted);
+  opacity: 1;
+}
+
+.host-android .code-lang {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.host-android .code-copy {
+  flex: none;
+  justify-content: center;
+  min-width: 48px;
+  height: auto;
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.host-android .code-tools .code-copy {
+  margin-left: auto;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+}
+
+.host-android .code-copy svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Sheets and the outline panel */
+
+.host-android .scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--scrim);
+  touch-action: none;
+  animation: scrim-in 180ms ease-out;
+}
+
+.host-android .sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  outline: none;
+  background: var(--sheet-bg);
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1.4;
+  user-select: none;
+  animation: sheet-in 180ms ease-out;
+}
+
+@media (min-width: 600px) {
+  .host-android .sheet {
+    max-width: 560px;
+    margin: 0 auto;
+  }
+}
+
+.host-android .sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  padding: 4px 4px 4px 16px;
+}
+
+.host-android .sheet-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.host-android :is(.sheet-head, .doc-row) .icon-btn {
+  width: 48px;
+  height: 48px;
+}
+
+.host-android .doc-row .icon-btn svg {
+  stroke-width: 1.2; /* drawn on a smaller grid than the others */
+}
+
+.host-android .sheet-body {
+  position: relative; /* rows measure their place from here */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 8px;
+}
+
+.host-android .sheet-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.host-android :is(.sheet, .state) .btn {
+  height: auto;
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.host-android .sheet-foot .btn {
+  flex: 1 1 40%;
+}
+
+.host-android .sheet-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+}
+
+.host-android .sheet-note {
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.host-android .sheet-row:disabled {
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.host-android .sheet-row.caution {
+  color: var(--caution);
+}
+
+.host-android .sheet-divider {
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--border);
+}
+
+/* Style sheet. What applies now is marked in the same way as in the theme choice. */
+
+.host-android .style-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 16px 8px;
+}
+
+.host-android .style-grid .btn {
+  padding: 0 4px;
+}
+
+.host-android .style-normal {
+  grid-column: span 2;
+}
+
+.host-android .style-grid .btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 700;
+}
+
+.host-android .sheet-row[aria-pressed="true"] {
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.host-android .sheet-row[aria-pressed="true"]::after {
+  content: "\2713";
+  margin-left: auto;
+  color: var(--accent);
+}
+
+/* Forms: the Link, Image and Table popovers of the desktop. */
+
+.host-android .sheet-form .sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 12px;
+}
+
+.host-android .popover-field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  font-size: 14px;
+}
+
+.host-android .popover-field input {
+  height: auto;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 16px;
+}
+
+.host-android .popover-error {
+  font-size: 14px;
+}
+
+.host-android .sheet-form .sheet-foot .btn {
+  flex: 1 1 auto;
+  padding: 0 8px;
+}
+
+.host-android #pop-image-browse {
+  display: none;
+}
+
+/* Lists of documents */
+
+.host-android .list-heading {
+  margin: 0;
+  padding: 8px 16px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.host-android .doc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.host-android .doc-row {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  padding-right: 4px;
+  border-left: 4px solid transparent;
+}
+
+.host-android .doc-row.current {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.host-android .doc-row.current .doc-open > .one-line {
+  font-weight: 700;
+}
+
+.host-android .doc-open {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  padding: 10px 8px 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+}
+
+.host-android .doc-detail {
+  display: flex;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.host-android .doc-state {
+  flex: none;
+  white-space: pre;
+}
+
+.host-android .clear-recent {
+  color: var(--accent);
+}
+
+/* More sheet */
+
+.host-android .option-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 4px 16px;
+}
+
+.host-android .option-label {
+  flex: 1 1 auto;
+  padding: 0;
+}
+
+.host-android .option-row .btn {
+  min-width: 56px;
+}
+
+.host-android .option-row .btn[aria-disabled="true"] {
+  border-color: var(--border-muted);
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.host-android .zoom-value {
+  min-width: 3.5em;
+  text-align: center;
+}
+
+.host-android .option-set {
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+}
+
+.host-android .segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.host-android .segment {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 80px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.host-android .segment input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.host-android .segment:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 700;
+}
+
+.host-android .switch-text {
+  flex: 1 1 auto;
+}
+
+.host-android :is(.switch-note, .row-note) {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.host-android .switch-track {
+  flex: none;
+  width: 48px;
+  height: 28px;
+  margin-left: 12px;
+  padding: 3px;
+  border: 2px solid var(--muted);
+  border-radius: 14px;
+}
+
+.host-android .switch-track::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.host-android [aria-checked="true"] > .switch-track {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.host-android [aria-checked="true"] > .switch-track::before {
+  margin-left: auto;
+  background: var(--accent-fg);
+}
+
+.host-android .segment:has(:focus-visible),
+.host-android :is(.doc-name, .doc-open, .sheet-row, .edit-float):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Outline: a panel over the text. Opened through the sheet controller. */
+
+.host-android .outline {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 31;
+  width: min(85vw, 360px);
+  padding: 0 0 16px;
+  border-right: 1px solid var(--border);
+  outline: none;
+  background: var(--sheet-bg);
+  box-shadow: none;
+  font-size: 16px;
+  overscroll-behavior: contain;
+  animation: outline-in 180ms ease-out;
+}
+
+.host-android .outline-resizer {
+  display: none;
+}
+
+.host-android .outline .sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sheet-bg);
+}
+
+.host-android .outline-heading {
+  margin: 0;
+  color: var(--fg);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.host-android .outline-empty {
+  margin: 0 16px;
+  color: var(--muted);
+}
+
+.host-android .tree-row {
+  gap: 0;
+  min-height: 48px;
+  padding: 4px 4px 4px calc(14px + var(--depth, 0) * 16px);
+  border-radius: 0;
+}
+
+.host-android .tree-label {
+  text-align: left;
+}
+
+/* At the end of the row, and only where there is something to fold. */
+.host-android .tree-toggle {
+  flex: none;
+  order: 1;
+  width: 48px;
+  height: 48px;
+  margin: -4px 0;
+  color: var(--muted);
+}
+
+.host-android .tree-toggle:empty {
+  display: none;
+}
+
+.host-android .tree-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+@keyframes scrim-in {
+  from { opacity: 0; }
+}
+
+@keyframes sheet-in {
+  from { transform: translateY(100%); }
+}
+
+@keyframes outline-in {
+  from { transform: translateX(-100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-android :is(.scrim, .sheet, .outline) {
+    animation: none;
+  }
+}
+
+/* Welcome and error */
+
+.host-android .state {
+  padding: 32px 20px;
+}
+
+.host-android .state-card {
+  width: 100%;
+}
+
+.host-android .state-lead {
+  font-size: 16px;
+}
+
+.host-android .state-lead.android-only {
+  display: block;
+}
+
+.host-android .state-path {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.host-android .state-actions {
+  flex-direction: column;
+}
+
+.host-android .state-actions .btn {
+  min-height: 52px;
+}
+
+.host-android #btn-error-open {
+  width: 100%;
+}
+
+.host-android .welcome-recent {
+  display: block;
+  margin: 24px -20px 0;
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+/* Pressed states */
+
+.host-android :is(.btn, .icon-btn, .doc-name, .doc-open, .sheet-row, .menu-item, .code-copy, .tree-row, .tree-toggle, .segment):active,
+.host-android .markdown-body :is(a, summary):active {
+  background-color: var(--pressed);
+}
+
+.host-android :is(.btn-primary, .edit-float):active {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+/* Format bar: one row at the bottom of the page, and so just above the on-screen keyboard, that
+   scrolls sideways. The order is the phone's own; the markup keeps the desktop's. */
+
+.host-android .editbar {
+  order: 1;
+  border-top: 1px solid var(--border-muted);
+  border-bottom: 0;
+}
+
+.host-android .toolbar {
+  flex-wrap: nowrap;
+  gap: 0;
+  min-height: 56px;
+  padding: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  reading-flow: flex-visual; /* for TalkBack, where the WebView knows it */
+  scrollbar-width: none;
+}
+
+.host-android .toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.host-android .toolbar .icon-btn {
+  display: inline-flex;
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+
+/* On a phone held upright the last button in view is cut in half, which shows that the bar scrolls.
+   15px is the bar's padding and the separator; each range keeps the buttons at 48px or more. */
+@media (min-width: 320px) and (max-width: 339.98px) {
+  .host-android .toolbar .icon-btn { width: calc((100vw - 15px) / 5.5); }
+}
+
+@media (min-width: 340px) and (max-width: 387.98px) {
+  .host-android .toolbar .icon-btn { width: calc((100vw - 15px) / 6.5); }
+}
+
+@media (min-width: 388px) and (max-width: 435.98px) {
+  .host-android .toolbar .icon-btn { width: calc((100vw - 15px) / 7.5); }
+}
+
+@media (min-width: 436px) and (max-width: 480px) {
+  .host-android .toolbar .icon-btn { width: calc((100vw - 15px) / 8.5); }
+}
+
+/* A finger needs no wide scrollbar to grab. */
+.host-android ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.host-android ::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+
+/* In the Style and Insert sheets, the More sheet and the top bar instead. */
+.host-android .toolbar :is(.toolbar-select, .toolbar-end),
+.host-android .toolbar-sep:not(:first-of-type),
+.host-android .toolbar :is([data-cmd="insertImage"], [data-cmd="toggleBlockquote"], [data-cmd="setCodeBlock"]),
+.host-android .toolbar :is([data-cmd="insertTable"], [data-cmd="insertHorizontalRule"], [data-cmd="toggleRtl"]) {
+  display: none;
+}
+
+/* #tb-table comes first, when there is a table. */
+.host-android .toolbar [data-cmd="undo"] { order: 1; }
+.host-android .toolbar [data-cmd="redo"] { order: 2; }
+.host-android .toolbar-sep { order: 3; }
+.host-android .toolbar [data-cmd="toggleBold"] { order: 4; }
+.host-android .toolbar [data-cmd="toggleItalic"] { order: 5; }
+.host-android #tb-style { order: 6; }
+.host-android .toolbar [data-cmd="toggleBulletList"] { order: 7; }
+.host-android .toolbar [data-cmd="toggleTaskList"] { order: 8; }
+.host-android .toolbar [data-cmd="toggleOrderedList"] { order: 9; }
+.host-android .toolbar [data-cmd="setLink"] { order: 10; }
+.host-android #tb-insert { order: 11; }
+.host-android .toolbar [data-cmd="outdent"] { order: 12; }
+.host-android .toolbar [data-cmd="indent"] { order: 13; }
+.host-android .toolbar [data-cmd="toggleCode"] { order: 14; }
+.host-android .toolbar [data-cmd="toggleStrike"] { order: 15; }
+.host-android .toolbar-end { order: 16; }
+
+.host-android #tb-table {
+  color: var(--accent);
+}
+
+.host-android body:has(#editor[dir="rtl"]) .toolbar :is([data-cmd="outdent"], [data-cmd="indent"]) svg {
+  transform: scaleX(-1);
+}
+
+/* Plain text has no formatting. */
+.host-android .toolbar.plain > :not([data-cmd="undo"], [data-cmd="redo"], .toolbar-end) {
+  display: none;
+}
+
+.host-android .toolbar.plain .toolbar-end {
+  margin-left: auto;
+}
+
+/* A tap then lands on the bar, which keeps the focus in the document. */
+.host-android .editbar button:disabled {
+  pointer-events: none;
+}
+
+.host-android .saved-note {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  display: block;
+  color: var(--fg);
+  font-size: 14px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.host-android .saved-note:not(:empty) {
+  margin-bottom: 8px;
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--sheet-bg);
+  box-shadow: var(--shadow);
+}
+
+/* Changed on disk */
+
+.host-android .banner {
+  padding: 4px 8px 4px 16px;
+  font-size: 14px;
+}
+
+.host-android .banner-text {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.host-android .banner .btn {
+  flex: none;
+  height: auto;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.host-android #banner-reload {
+  border-color: var(--caution);
+  color: var(--caution);
+}
+
+.host-android #banner-keep {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.host-android .menu-item {
+  min-height: 40px;
+}
+
+/* A phone on its side with the on-screen keyboard open: the format bar is the only bar. The width
+   leaves out a phone held upright, whose page can be as low as this above the keyboard. */
+@media (max-height: 360px) and (min-width: 480px) {
+  .host-android body.editing .appbar {
+    display: none;
+  }
+
+  .host-android .toolbar {
+    padding-right: 0;
+  }
+
+  .host-android .toolbar .toolbar-end {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    gap: 4px;
+    padding: 0 8px;
+    border-left: 1px solid var(--border-muted);
+    background: var(--appbar-bg);
+  }
+
+  .host-android .toolbar-end .btn {
+    min-width: 64px;
+    height: auto;
+    min-height: 48px;
+    font-size: 16px;
+  }
+
+  .host-android #tb-save-as {
+    display: none;
+  }
+
+  /* All of the height for the fields and the buttons. */
+  .host-android .sheet-form {
+    max-height: 100vh;
+  }
+
+  .host-android .sheet-form .sheet-head {
+    display: none;
+  }
+
+  .host-android .sheet-form .sheet-body {
+    padding-top: 8px;
+  }
+
+  .host-android .sheet-form .sheet-foot {
+    padding: 4px 16px;
+  }
+}
+
+/* In the document: the same place in the line as the small check box, with more to tap. The area
+   around it reaches further down than up, so that it never covers the box of the line before. */
+.host-android #editor li.task-list-item > input[type="checkbox"] {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  margin-block: 2px 0;
+  margin-inline: -28px 4px;
+}
+
+.host-android #editor li.task-list-item > input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  inset-block: -8px -14px;
+  inset-inline: -18px -10px;
+}
+
+/* At 16 px the page does not zoom in on a field that gets the focus. */
+.host-android #editor .code-lang-field {
+  position: static;
+  order: -1;
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border-muted);
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 16px;
+  text-align: left;
+}
+
+.host-android #editor .image-handle {
+  display: none;
 }
 
 /* ---------- highlight.js tokens ---------- */

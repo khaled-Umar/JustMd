@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Dark value of the splash colour set in the project file; the app bar colour in viewer.css. -->
+  <color name="maui_splash_color">#10151C</color>
+</resources>

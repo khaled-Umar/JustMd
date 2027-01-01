@@ -10,7 +10,9 @@ import { EditorState, Plugin, PluginKey, TextSelection } from 'prosemirror-state
 import { columnResizing, deleteCellSelection, isInTable, tableEditing } from 'prosemirror-tables';
 import { EditorView } from 'prosemirror-view';
 import { commands, insideList, queries } from './commands.js';
+import { readDomExactly } from './dom-parser.js';
 import { parse } from './parser.js';
+import { plain } from './plain.js';
 import { isSafeHref, isSafeImageSrc, schema } from './schema.js';
 import { serialize } from './serializer.js';
 import { spelling } from './spelling.js';
@@ -117,7 +119,7 @@ function basePlugins({ onEscape, underWebView = true } = {}) {
     },
     ...(underWebView ? {} : ctrlBindings()),
   };
-  return [keymap(bindings), history(), dropCursor(), gapCursor(), columnResizing(), tableEditing()];
+  return [keymap(bindings), history(), dropCursor(), gapCursor(), columnResizing(), tableEditing(), readDomExactly()];
 }
 
 export {
@@ -139,4 +141,5 @@ export {
   isSafeHref,
   isSafeImageSrc,
   spelling,
+  plain,
 };

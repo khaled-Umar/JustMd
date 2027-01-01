@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Splash screens for a theme chosen in the app, whatever the system's is (Android 12 and later). -->
+  <style name="JustMd.Splash.Light" parent="Maui.SplashTheme">
+    <item name="android:windowSplashScreenBackground">#FBFCFD</item>
+  </style>
+  <style name="JustMd.Splash.Dark" parent="Maui.SplashTheme">
+    <item name="android:windowSplashScreenBackground">#10151C</item>
+  </style>
+</resources>
