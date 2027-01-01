@@ -238,6 +238,10 @@ namespace JustMd.Tests.Mobile
 
         public string[] RecentNames => Last("recent").GetProperty("recent").EnumerateArray().Select(t => Text(t, "name")).ToArray();
 
+        public bool[] RecentOpen => Last("recent").GetProperty("recent").EnumerateArray().Select(t => Flag(t, "open")).ToArray();
+
+        public double Zoom => Last("zoom").GetProperty("zoom").GetDouble();
+
         /// <summary>The id of the tab at a position in the strip.</summary>
         public int TabId(int index) => Last("tabs").GetProperty("tabs")[index].GetProperty("id").GetInt32();
 
@@ -293,6 +297,9 @@ namespace JustMd.Tests.Mobile
 
         public List<string> SuggestedNames { get; } = new();
 
+        /// <summary>For each "save as" screen, whether it was to create a plain-text document.</summary>
+        public List<bool> PlainTargets { get; } = new();
+
         public bool SystemDark { get; set; }
 
         public List<bool> Themes { get; } = new();
@@ -308,10 +315,11 @@ namespace JustMd.Tests.Mobile
             return Task.FromResult(Picked);
         }
 
-        public Task<DocumentRef?> PickSaveTargetAsync(string suggestedName)
+        public Task<DocumentRef?> PickSaveTargetAsync(string suggestedName, bool isPlain)
         {
             MainThread.AssertCurrent();
             SuggestedNames.Add(suggestedName);
+            PlainTargets.Add(isPlain);
             return Task.FromResult(SaveTarget);
         }
 

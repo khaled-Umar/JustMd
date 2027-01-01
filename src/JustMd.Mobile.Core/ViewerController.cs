@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using JustMd.Core;
+using JustMd.Core.Editing;
 using JustMd.Core.Messaging;
 using JustMd.Core.Settings;
 using JustMd.Core.Tabs;
@@ -46,6 +47,12 @@ namespace JustMd.Mobile.Core
 
         /// <summary>Number of the last list sent as "recent", so an index from the page is only used on the list it was shown.</summary>
         private int _recentRevision;
+
+        /// <summary>Which entries the last "recent" marked as open, in list order.</summary>
+        private List<bool> _recentOpen = new();
+
+        /// <summary>The page shows a sheet or the outline panel, which Back closes.</summary>
+        private bool _overlayOpen;
 
         private enum RenderMode
         {
@@ -109,6 +116,20 @@ namespace JustMd.Mobile.Core
                     CycleTheme();
                     break;
 
+                case WebMessageType.SetTheme:
+                    SetTheme(message.Theme);
+                    break;
+
+                case WebMessageType.SetZoom:
+                    _settings.Zoom = TextSizes.Snap(message.Zoom);
+                    _ui.ScheduleSave();
+                    PostZoom();
+                    break;
+
+                case WebMessageType.Overlay:
+                    _overlayOpen = message.Open;
+                    break;
+
                 case WebMessageType.Outline:
                     _settings.OutlineVisible = message.Visible;
                     _ui.ScheduleSave();
@@ -150,7 +171,7 @@ namespace JustMd.Mobile.Core
                     break;
 
                 case WebMessageType.NewFile:
-                    return NewFileAsync();
+                    return NewFileAsync(message.Plain ?? false);
 
                 case WebMessageType.EnterEdit:
                     return _tabs.FindById(message.TabId) is DocumentTab toEdit ? RunEditFlow(() => EnterEditAsync(toEdit)) : Task.CompletedTask;
@@ -165,7 +186,7 @@ namespace JustMd.Mobile.Core
 
                 case WebMessageType.SaveAs:
                     return _tabs.FindById(message.TabId) is DocumentTab { IsEditing: true } toSaveAs
-                        ? RunEditFlow(() => SaveAsAsync(toSaveAs))
+                        ? RunEditFlow(() => SaveAsAsync(toSaveAs, message.Plain))
                         : Task.CompletedTask;
 
                 case WebMessageType.EditorDirty:
@@ -247,6 +268,10 @@ namespace JustMd.Mobile.Core
             {
                 RecentChanged();
             }
+            else
+            {
+                RefreshRecentOpen();
+            }
 
             await Task.WhenAll(shown, LookUpNamesAsync());
         }
@@ -258,6 +283,7 @@ namespace JustMd.Mobile.Core
         public void OnPageLost()
         {
             _pageReady = false;
+            _overlayOpen = false;
             ResetEditorsForNewPage();
         }
 
@@ -298,8 +324,10 @@ namespace JustMd.Mobile.Core
         private Task OnPageReadyAsync()
         {
             _pageReady = true;
+            _overlayOpen = false;
             ResetEditorsForNewPage(); // also here: a page can reload without the platform noticing
             ApplyTheme();
+            PostZoom();
             Post(new HostMessage { Type = "outline", Visible = _settings.OutlineVisible, Width = _settings.OutlineWidth });
             PostTabs();
             PostRecent(listChanged: true);
@@ -315,16 +343,18 @@ namespace JustMd.Mobile.Core
             }
         }
 
-        // ---------- theme ----------
+        // ---------- theme and text size ----------
 
-        private void CycleTheme()
+        private void CycleTheme() => SetTheme(_settings.Theme switch
         {
-            _settings.Theme = _settings.Theme switch
-            {
-                ThemeMode.System => ThemeMode.Light,
-                ThemeMode.Light => ThemeMode.Dark,
-                _ => ThemeMode.System,
-            };
+            ThemeMode.System => ThemeMode.Light,
+            ThemeMode.Light => ThemeMode.Dark,
+            _ => ThemeMode.System,
+        });
+
+        private void SetTheme(ThemeMode mode)
+        {
+            _settings.Theme = mode;
             _ui.ScheduleSave();
             ApplyTheme();
         }
@@ -341,6 +371,9 @@ namespace JustMd.Mobile.Core
                 Mode = _settings.Theme.ToString().ToLowerInvariant(),
             });
         }
+
+        /// <summary>The stored value may come from an older or edited file, so it is not always one of the steps.</summary>
+        private void PostZoom() => Post(new HostMessage { Type = "zoom", Zoom = TextSizes.Snap(_settings.Zoom) });
 
         // ---------- opening ----------
 
@@ -400,6 +433,7 @@ namespace JustMd.Mobile.Core
             List<(string? Name, string? Location)> answers = await Task.Run(() =>
                 keys.Select(key => (Ask(_documents.GetDisplayName, key), Ask(_documents.DescribeLocation, key))).ToList());
 
+            bool? shownAsPlain = _tabs.Active is { IsEditing: false } shown ? IsPlain(shown) : null;
             HashSet<string> referenced = ReferencedKeys();
             var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < keys.Count; i++)
@@ -425,6 +459,10 @@ namespace JustMd.Mobile.Core
             {
                 PostError(failed); // the error page names the document too
             }
+            else if (shownAsPlain != null && _tabs.Active is { IsEditing: false } active && IsPlain(active) != shownAsPlain)
+            {
+                await ShowActiveTabAsync(); // the name says it is the other kind of document
+            }
         }
 
         private static string? Ask(Func<string, string?> question, string key)
@@ -444,11 +482,19 @@ namespace JustMd.Mobile.Core
 
         private string NameOf(DocumentTab tab) => tab.Path is string key ? _names.NameOf(key) : tab.DisplayName;
 
+        /// <summary>
+        /// Whether the tab's document is plain text. Its name says so, but an untitled document has the kind it
+        /// was created with, and one being edited keeps its kind: a name that arrives late must not change the editor.
+        /// </summary>
+        private bool IsPlain(DocumentTab tab) =>
+            tab.Document?.IsPlain
+            ?? (_pendingDrafts.TryGetValue(tab.Id, out Draft? draft) ? draft.Plain : PlainTextFiles.IsPlainTextName(NameOf(tab)));
+
         private string? LocationOf(DocumentTab tab) => tab.Path is string key ? LocationOrName(key) : null;
 
         // ---------- recent files ----------
 
-        /// <param name="listChanged">False when only names changed: an index the page sends for the previous message is then still right.</param>
+        /// <param name="listChanged">False when only names or open flags changed: an index the page sends for the previous message is then still right.</param>
         private void PostRecent(bool listChanged)
         {
             if (listChanged)
@@ -456,16 +502,29 @@ namespace JustMd.Mobile.Core
                 _recentRevision++;
             }
 
+            _recentOpen = OpenRecentFlags();
             Post(new HostMessage
             {
                 Type = "recent",
                 Revision = _recentRevision,
-                Recent = _settings.RecentFiles.Select(key => new RecentInfo
+                Recent = _settings.RecentFiles.Select((key, i) => new RecentInfo
                 {
                     Name = _names.NameOf(key),
                     Path = RecentPath(key),
+                    Open = _recentOpen[i],
                 }).ToList(),
             });
+        }
+
+        private List<bool> OpenRecentFlags() => _settings.RecentFiles.Select(key => _tabs.Find(key) != null).ToList();
+
+        /// <summary>Called when a document was opened or closed without changing the list: sends it again if an open flag is now wrong.</summary>
+        private void RefreshRecentOpen()
+        {
+            if (!_recentOpen.SequenceEqual(OpenRecentFlags()))
+            {
+                PostRecent(listChanged: false);
+            }
         }
 
         /// <summary>The page shows what comes before the last backslash as the folder, so a location needs one after it.</summary>
@@ -631,7 +690,7 @@ namespace JustMd.Mobile.Core
                 return Task.CompletedTask;
             }
 
-            if (tab.CachedHtml == null)
+            if (tab.CachedHtml == null || tab.CachedAsPlain != IsPlain(tab))
             {
                 return RenderTabAsync(tab, RenderMode.Show);
             }
@@ -663,6 +722,7 @@ namespace JustMd.Mobile.Core
             }
 
             PostTabs();
+            RefreshRecentOpen();
             SessionChanged();
             return next == null || wasActive ? ShowActiveTabAsync() : Task.CompletedTask;
         }
@@ -681,6 +741,7 @@ namespace JustMd.Mobile.Core
                     Dirty = t.IsDirty,
                     Editing = t.IsEditing,
                     Untitled = t.IsUntitled,
+                    Plain = IsPlain(t),
                 }).ToList(),
                 ActiveTabId = _tabs.Active?.Id ?? 0,
             });
@@ -710,8 +771,9 @@ namespace JustMd.Mobile.Core
         {
             int version = ++tab.RenderVersion;
             string? key = tab.Path;
+            bool isPlain = IsPlain(tab);
             string untitledText = tab.Document?.Body ?? string.Empty;
-            (string? html, string? error, bool tooLarge) = await Task.Run(() => key != null ? ReadAndRender(key) : Render(untitledText));
+            (string? html, string? error, bool tooLarge) = await Task.Run(() => key != null ? ReadAndRender(key, isPlain) : Render(untitledText, isPlain));
 
             if (version != tab.RenderVersion || !_tabs.Tabs.Contains(tab))
             {
@@ -725,6 +787,7 @@ namespace JustMd.Mobile.Core
 
             bool changed = !string.Equals(tab.CachedHtml, html, StringComparison.Ordinal);
             tab.CachedHtml = html;
+            tab.CachedAsPlain = isPlain;
             tab.ErrorMessage = error;
             tab.TooLargeToEdit = tooLarge;
             if (!ReferenceEquals(tab, _tabs.Active))
@@ -762,6 +825,7 @@ namespace JustMd.Mobile.Core
                 Type = "render",
                 TabId = tab.Id,
                 Html = tab.CachedHtml,
+                Plain = tab.CachedAsPlain,
                 FileName = NameOf(tab),
                 FilePath = LocationOf(tab),
                 PreserveScroll = preserveScroll,
@@ -774,7 +838,7 @@ namespace JustMd.Mobile.Core
         }
 
         /// <summary>Exactly one of the HTML and the error is null.</summary>
-        private (string? Html, string? Error, bool TooLarge) ReadAndRender(string key)
+        private (string? Html, string? Error, bool TooLarge) ReadAndRender(string key, bool isPlain)
         {
             ReadResult read = ReadDocument(key, TextFileReader.MaxFileBytes);
             if (read.Text == null)
@@ -782,15 +846,16 @@ namespace JustMd.Mobile.Core
                 return (null, read.Error, false);
             }
 
-            (string? html, string? error, _) = Render(read.Text);
+            string text = isPlain ? DocumentText.Parse(read.Text, read.Encoding!, isPlain).Body : read.Text;
+            (string? html, string? error, _) = Render(text, isPlain);
             return (html, error, read.ByteCount > MaxEditableBytes);
         }
 
-        private (string? Html, string? Error, bool TooLarge) Render(string text)
+        private (string? Html, string? Error, bool TooLarge) Render(string text, bool isPlain)
         {
             try
             {
-                return (_renderer.RenderHtml(text, null), null, false);
+                return (isPlain ? PlainTextRenderer.RenderHtml(text) : _renderer.RenderHtml(text, null), null, false);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

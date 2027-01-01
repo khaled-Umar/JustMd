@@ -108,6 +108,7 @@ namespace JustMd.Mobile.Core
                 Key = tab.Path,
                 Markdown = markdown,
                 Rtl = rtl,
+                Plain = IsPlain(tab),
                 BaseHash = tab.IsUntitled || tab.LastSavedText == null ? null : HashOf(tab.LastSavedText),
             };
             _storedDrafts[tab.Id] = draft; // even if the write fails: it can still help a restarted page
@@ -163,7 +164,7 @@ namespace JustMd.Mobile.Core
         {
             if (tab.Path is not string path)
             {
-                SetDraftBase(tab, NewDocument(), null);
+                SetDraftBase(tab, NewDocument(draft.Plain), null);
                 return true;
             }
 
@@ -182,11 +183,11 @@ namespace JustMd.Mobile.Core
                     return true; // only the page restarted: what was read before is still the saved state
                 }
 
-                SetDraftBase(tab, NewDocument(), null);
+                SetDraftBase(tab, NewDocument(draft.Plain), null);
                 return false;
             }
 
-            SetDraftBase(tab, DocumentText.Parse(read.Text, read.Encoding), read.Text);
+            SetDraftBase(tab, DocumentText.Parse(read.Text, read.Encoding, draft.Plain), read.Text);
             if (HashOf(read.Text) != draft.BaseHash)
             {
                 tab.ExternalChangePending = true;

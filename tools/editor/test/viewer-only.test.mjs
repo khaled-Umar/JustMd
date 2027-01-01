@@ -30,6 +30,7 @@ function loadEditor({ kind, bundle }) {
   const document = {
     body: { classList: { add: (name) => classes.push(name) } },
     getElementById: () => anything(),
+    createElement: () => anything(),
     addEventListener: () => {},
   };
   class ResizeObserver {

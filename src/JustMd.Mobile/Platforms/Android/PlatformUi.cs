@@ -108,7 +108,7 @@ internal sealed class PlatformUi : IPlatformUi
         return pick != null && pick.TrySetResult(documents);
     }
 
-    public async Task<DocumentRef?> PickSaveTargetAsync(string suggestedName)
+    public async Task<DocumentRef?> PickSaveTargetAsync(string suggestedName, bool isPlain)
     {
         if (IsPicking || Activity is not Activity activity)
         {
@@ -117,7 +117,7 @@ internal sealed class PlatformUi : IPlatformUi
 
         var intent = new Intent(Intent.ActionCreateDocument);
         intent.AddCategory(Intent.CategoryOpenable);
-        intent.SetType("text/markdown");
+        intent.SetType(isPlain ? "text/plain" : "text/markdown");
         intent.PutExtra(Intent.ExtraTitle, suggestedName);
 
         var pick = new TaskCompletionSource<DocumentRef?>(TaskCreationOptions.RunContinuationsAsynchronously);

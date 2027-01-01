@@ -17,8 +17,8 @@
     <!-- Permanent once the app is on a store. -->
     <ApplicationId>io.github.khaledumar.justmd</ApplicationId>
     <ApplicationTitle>JustMd</ApplicationTitle>
-    <ApplicationDisplayVersion>0.3.0</ApplicationDisplayVersion>
-    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>0.5.0</ApplicationDisplayVersion>
+    <ApplicationVersion>5</ApplicationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">

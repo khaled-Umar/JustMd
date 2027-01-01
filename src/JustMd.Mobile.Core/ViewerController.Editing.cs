@@ -22,7 +22,7 @@ namespace JustMd.Mobile.Core
         private const bool NewFileEntersEditMode = true;
 
         /// <summary>A document that has no file yet. Its lines end in LF, as text files on a phone do.</summary>
-        private static DocumentText NewDocument() => DocumentText.CreateEmpty("\n");
+        private static DocumentText NewDocument(bool isPlain) => DocumentText.CreateEmpty("\n", isPlain);
 
         private const long MaxEditableBytes = 4L * 1024 * 1024;
 
@@ -63,13 +63,13 @@ namespace JustMd.Mobile.Core
         }
 
         /// <summary>
-        /// The system Back button or gesture. True when the controller took it (the active tab is being
-        /// edited: the page closes an open popover, or else asks to leave edit mode); false when the
-        /// platform should do what Back normally does.
+        /// The system Back button or gesture. True when the controller took it (an overlay is open
+        /// or the active tab is being edited: the page closes what is open, or else asks to leave edit
+        /// mode); false when the platform should do what Back normally does.
         /// </summary>
         public bool OnBackPressed()
         {
-            if (!_pageReady || _tabs.Active is not { IsEditing: true })
+            if (!_pageReady || !(_overlayOpen || _tabs.Active is { IsEditing: true }))
             {
                 return false;
             }
@@ -132,10 +132,10 @@ namespace JustMd.Mobile.Core
 
         private void FollowUp(Task work) => _followUps = _followUps.IsCompleted ? work : Task.WhenAll(_followUps, work);
 
-        private Task NewFileAsync()
+        private Task NewFileAsync(bool isPlain)
         {
             DocumentTab tab = _tabs.NewUntitled();
-            tab.Document = NewDocument();
+            tab.Document = NewDocument(isPlain);
             if (NewFileEntersEditMode)
             {
                 BeginEditing(tab, tab.Document, lastSavedText: null);
@@ -182,11 +182,11 @@ namespace JustMd.Mobile.Core
                 }
 
                 MarkReadOnly(tab, !writable);
-                BeginEditing(tab, DocumentText.Parse(read.Text, read.Encoding), read.Text);
+                BeginEditing(tab, DocumentText.Parse(read.Text, read.Encoding, IsPlain(tab)), read.Text);
             }
             else
             {
-                BeginEditing(tab, tab.Document ?? NewDocument(), lastSavedText: null);
+                BeginEditing(tab, tab.Document ?? NewDocument(isPlain: false), lastSavedText: null);
             }
 
             PostTabs();
@@ -245,6 +245,7 @@ namespace JustMd.Mobile.Core
                 FileName = NameOf(tab),
                 FilePath = LocationOf(tab),
                 Untitled = tab.IsUntitled,
+                Plain = tab.Document.IsPlain,
                 Spelling = false,
                 NativeSpelling = true,
             });
@@ -473,7 +474,8 @@ namespace JustMd.Mobile.Core
             return read.Text == null ? !read.IsGone : !string.Equals(read.Text, tab.LastSavedText, StringComparison.Ordinal);
         }
 
-        private async Task<bool> SaveAsAsync(DocumentTab tab)
+        /// <param name="asPlain">The kind the user chose for the new file; null keeps the document's own.</param>
+        private async Task<bool> SaveAsAsync(DocumentTab tab, bool? asPlain = null)
         {
             if (!tab.IsEditing)
             {
@@ -481,7 +483,10 @@ namespace JustMd.Mobile.Core
             }
 
             string? path = tab.Path;
-            DocumentRef? picked = await _ui.PickSaveTargetAsync(tab.IsUntitled ? tab.DisplayName + ".md" : NameOf(tab));
+            bool isPlain = asPlain ?? IsPlain(tab);
+            DocumentRef? picked = await _ui.PickSaveTargetAsync(
+                tab.IsUntitled || isPlain != IsPlain(tab) ? PlainTextFiles.SuggestName(NameOf(tab), isPlain) : NameOf(tab),
+                isPlain);
             if (picked == null)
             {
                 return false;
@@ -517,7 +522,7 @@ namespace JustMd.Mobile.Core
                     }
                 }
 
-                return IsStillEditing(tab, path) && await WriteFromEditorAsync(tab, target);
+                return IsStillEditing(tab, path) && await WriteFromEditorAsync(tab, target, isPlain);
             }
             finally
             {
@@ -530,7 +535,8 @@ namespace JustMd.Mobile.Core
         /// Gets the text from the page and writes it to <paramref name="path"/>. On any failure the
         /// user is told, the tab keeps its document and the edits stay in the editor.
         /// </summary>
-        private async Task<bool> WriteFromEditorAsync(DocumentTab tab, string path)
+        /// <param name="saveAsPlain">For "Save as", the kind of document to write; null when saving in place.</param>
+        private async Task<bool> WriteFromEditorAsync(DocumentTab tab, string path, bool? saveAsPlain = null)
         {
             string? pathBefore = tab.Path;
             int restarts = _pageRestarts;
@@ -552,7 +558,21 @@ namespace JustMd.Mobile.Core
                 return false;
             }
 
-            DocumentText document = tab.Document.With(markdown, rtl);
+            DocumentText edited = tab.Document.With(markdown, rtl);
+            DocumentText document = edited;
+            if (saveAsPlain is bool asPlain && asPlain != edited.IsPlain)
+            {
+                document = await Task.Run(() => edited.ConvertTo(asPlain));
+                if (!IsStillEditing(tab, pathBefore))
+                {
+                    return false;
+                }
+            }
+
+            // From here on the name the user gave the file decides, which need not fit the kind they chose.
+            bool nameIsPlain = saveAsPlain == null ? edited.IsPlain : PlainTextFiles.IsPlainTextName(_names.NameOf(path));
+            bool newEditor = document.IsPlain != edited.IsPlain || nameIsPlain != edited.IsPlain;
+            WebMessage? typedMeanwhile = null;
             if (!document.SurvivesEncoding())
             {
                 DocumentText utf8 = document.AsUtf8();
@@ -578,6 +598,11 @@ namespace JustMd.Mobile.Core
                 // Writing is not atomic: if the app dies half-way, this draft is the only complete copy.
                 StoreDraft(tab, markdown, rtl);
                 error = await WriteAsync(tab, path, document);
+                if (error == null && newEditor && HasPageEditor(tab))
+                {
+                    // Typing can go on during a write, and the editor about to be replaced holds it.
+                    typedMeanwhile = await RequestContentAsync(tab, peek: true);
+                }
             }
             finally
             {
@@ -604,23 +629,66 @@ namespace JustMd.Mobile.Core
             _externalChangeNotShown.Remove(tab.Id);
             _readOnly.Remove(tab.Id);
 
-            // A page that was given the draft while it was being written has no snapshot to match "saved"
-            // with. The tab then stays unsaved, which costs a second save but never an edit.
-            bool pageHasSnapshot = pending == null && restarts == _pageRestarts;
-            if (pageHasSnapshot || !HasPageEditor(tab))
+            if (newEditor)
             {
-                tab.IsDirty = false;
-                DeleteDraft(tab);
-                Post(new HostMessage { Type = "saved", TabId = tab.Id, Revision = tab.EditRevision });
+                DocumentText? unsaved = typedMeanwhile?.Markdown is string typed && (typed != markdown || typedMeanwhile.Rtl != rtl)
+                    ? edited.With(typed, typedMeanwhile.Rtl).ConvertTo(document.IsPlain).ReadAs(nameIsPlain)
+                    : null;
+                ReplaceEditor(tab, document.ReadAs(nameIsPlain), unsaved);
+            }
+            else
+            {
+                // A page that was given the draft while it was being written has no snapshot to match "saved"
+                // with. The tab then stays unsaved, which costs a second save but never an edit.
+                bool pageHasSnapshot = pending == null && restarts == _pageRestarts;
+                if (pageHasSnapshot || !HasPageEditor(tab))
+                {
+                    tab.IsDirty = false;
+                    DeleteDraft(tab);
+                    Post(new HostMessage { Type = "saved", TabId = tab.Id, Revision = tab.EditRevision });
+                }
+
+                PostTabs();
             }
 
-            PostTabs();
             if (changedDuringSave)
             {
                 FollowUp(OnEditingFileChangedAsync(tab));
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Gives the tab an editor for the saved document, which is now of the other kind. The page starts it
+        /// from "edit", so it only hears "saved" when nothing in it is unsaved.
+        /// </summary>
+        /// <param name="unsaved">What was typed while the document was being written, if anything.</param>
+        private void ReplaceEditor(DocumentTab tab, DocumentText document, DocumentText? unsaved)
+        {
+            SetEditorDocument(tab, document, tab.LastSavedText);
+            DeleteDraft(tab);
+            Draft? draft = null;
+            if (unsaved != null)
+            {
+                StoreDraft(tab, unsaved.Body, unsaved.IsRtl);
+                draft = _storedDrafts[tab.Id];
+                tab.IsDirty = true;
+            }
+
+            PostTabs();
+            if (ReferenceEquals(tab, _tabs.Active))
+            {
+                PostEdit(tab, draft);
+                if (draft == null)
+                {
+                    Post(new HostMessage { Type = "saved", TabId = tab.Id, Revision = tab.EditRevision });
+                }
+            }
+            else if (draft != null)
+            {
+                _pendingDrafts[tab.Id] = draft; // for when the tab is shown
+            }
         }
 
         /// <summary>Writes the document and reads it back. Returns null, or the message for the user if it was not saved.</summary>
@@ -724,6 +792,10 @@ namespace JustMd.Mobile.Core
             if (recentChanged)
             {
                 RecentChanged();
+            }
+            else
+            {
+                RefreshRecentOpen();
             }
 
             FollowUp(LookUpNamesAsync());
@@ -863,7 +935,7 @@ namespace JustMd.Mobile.Core
         /// <summary>Replaces the editor's document with the file's text under a new revision.</summary>
         private void ApplyDiskText(DocumentTab tab, string text, Encoding encoding)
         {
-            SetEditorDocument(tab, DocumentText.Parse(text, encoding), text);
+            SetEditorDocument(tab, DocumentText.Parse(text, encoding, IsPlain(tab)), text);
             _externalChangeNotShown.Remove(tab.Id);
             DeleteDraft(tab);
             if (ReferenceEquals(tab, _tabs.Active))

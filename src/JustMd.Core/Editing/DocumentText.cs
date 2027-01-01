@@ -6,6 +6,7 @@ namespace JustMd.Core.Editing
     /// <summary>
     /// A Markdown file split into what the editor sees (<see cref="Body"/>, <see cref="IsRtl"/>)
     /// and what it never sees but saving must keep: front matter, line endings and encoding.
+    /// A plain-text file (<see cref="IsPlain"/>) is all body, so nothing typed into it is ever trimmed.
     /// </summary>
     public sealed class DocumentText
     {
@@ -19,7 +20,8 @@ namespace JustMd.Core.Editing
         private readonly int _trailingNewLines;
 
         private DocumentText(
-            string frontMatter, string leadingBlankLines, string body, bool isRtl, string newLine, Encoding encoding, string original, int trailingNewLines)
+            string frontMatter, string leadingBlankLines, string body, bool isRtl, string newLine, Encoding encoding, string original, int trailingNewLines,
+            bool isPlain = false)
         {
             FrontMatter = frontMatter;
             _leadingBlankLines = leadingBlankLines;
@@ -29,12 +31,16 @@ namespace JustMd.Core.Editing
             Encoding = encoding;
             _original = original;
             _trailingNewLines = trailingNewLines;
+            IsPlain = isPlain;
         }
+
+        /// <summary>The file is plain text, not Markdown.</summary>
+        public bool IsPlain { get; }
 
         /// <summary>Empty, or the YAML block including its closing line and one "\n" (LF-only).</summary>
         public string FrontMatter { get; }
 
-        /// <summary>LF-only, RTL wrapper removed, no leading or trailing blank lines.</summary>
+        /// <summary>LF-only, RTL wrapper removed, no leading or trailing blank lines. For plain text, everything but the one final line break.</summary>
         public string Body { get; }
 
         public bool IsRtl { get; }
@@ -45,9 +51,16 @@ namespace JustMd.Core.Editing
         /// <summary>As returned by <see cref="TextFileReader"/>; its preamble decides the BOM.</summary>
         public Encoding Encoding { get; }
 
-        public static DocumentText Parse(string text, Encoding encoding)
+        public static DocumentText Parse(string text, Encoding encoding, bool isPlain = false)
         {
             string newLine = DetectNewLine(text);
+            if (isPlain)
+            {
+                string lines = ToLf(text);
+                bool endsLine = lines.EndsWith('\n');
+                return CreatePlain(endsLine ? lines.Substring(0, lines.Length - 1) : lines, newLine, encoding, text, endsLine || lines.Length == 0 ? 1 : 0);
+            }
+
             (string frontMatter, string content) = Editing.FrontMatter.Split(ToLf(text));
             string trimmed = TrimBlankLines(content, out string leading);
             bool isRtl = RtlWrapper.TryUnwrap(trimmed, out string inner);
@@ -58,15 +71,45 @@ namespace JustMd.Core.Editing
         }
 
         /// <param name="newLine">The line ending a new document gets: Windows uses "\r\n", a phone "\n".</param>
-        public static DocumentText CreateEmpty(string newLine = "\r\n") =>
-            new(string.Empty, string.Empty, string.Empty, false, newLine == "\n" ? "\n" : "\r\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), string.Empty, 1);
+        public static DocumentText CreateEmpty(string newLine = "\r\n", bool isPlain = false)
+        {
+            string ending = newLine == "\n" ? "\n" : "\r\n";
+            var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            return isPlain
+                ? CreatePlain(string.Empty, ending, encoding, ending, 1)
+                : new(string.Empty, string.Empty, string.Empty, false, ending, encoding, string.Empty, 1);
+        }
+
+        private static DocumentText CreatePlain(string body, string newLine, Encoding encoding, string original, int trailingNewLines) =>
+            new(string.Empty, string.Empty, body, false, newLine, encoding, original, trailingNewLines, isPlain: true);
 
         public DocumentText With(string body, bool isRtl) =>
-            new(FrontMatter, _leadingBlankLines, TrimBlankLines(ToLf(body), out _), isRtl, NewLine, Encoding, _original, _trailingNewLines);
+            IsPlain
+                ? CreatePlain(ToLf(body), NewLine, Encoding, _original, _trailingNewLines)
+                : new(FrontMatter, _leadingBlankLines, TrimBlankLines(ToLf(body), out _), isRtl, NewLine, Encoding, _original, _trailingNewLines);
 
         /// <summary>The same document, to be stored as UTF-8 without a BOM.</summary>
         public DocumentText AsUtf8() =>
-            new(FrontMatter, _leadingBlankLines, Body, IsRtl, NewLine, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), _original, _trailingNewLines);
+            new(FrontMatter, _leadingBlankLines, Body, IsRtl, NewLine, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), _original, _trailingNewLines, IsPlain);
+
+        /// <summary>
+        /// The same content as the other kind of document, for "Save as". Markdown loses its signs, its front
+        /// matter and the RTL wrapper; text keeps every character. The same document when it already is that kind.
+        /// </summary>
+        public DocumentText ConvertTo(bool isPlain)
+        {
+            if (isPlain == IsPlain)
+            {
+                return this;
+            }
+
+            return isPlain
+                ? CreatePlain(MarkdownToText.Convert(Body), NewLine, Encoding, NewLine, 1)
+                : Parse(LineEndings.Apply(TextToMarkdown.Convert(ComposeLf()), _original, NewLine), Encoding);
+        }
+
+        /// <summary>The same file read as the given kind: nothing is converted.</summary>
+        public DocumentText ReadAs(bool isPlain) => isPlain == IsPlain ? this : Parse(Compose(), Encoding, isPlain);
 
         /// <summary>
         /// False if the next read of the stored file would not return <see cref="Compose"/>: a legacy
@@ -102,6 +145,12 @@ namespace JustMd.Core.Editing
         /// <summary>What <see cref="Compose"/> returns, before line endings: LF-only.</summary>
         internal string ComposeLf()
         {
+            if (IsPlain)
+            {
+                // An empty file stays empty, but what gets typed into it ends like a new file.
+                return Body.Length == 0 && _original.Length == 0 ? string.Empty : Body + new string('\n', _trailingNewLines);
+            }
+
             string content = IsRtl ? RtlWrapper.Wrap(Body) : Body;
             string text = FrontMatter + (content.Length == 0 ? string.Empty : _leadingBlankLines + content + new string('\n', _trailingNewLines));
             return text.Length == 0 ? "\n" : text;

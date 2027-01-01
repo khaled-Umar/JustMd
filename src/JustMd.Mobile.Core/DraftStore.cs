@@ -22,6 +22,9 @@ namespace JustMd.Mobile.Core
 
         public bool Rtl { get; set; }
 
+        /// <summary>The text is that of a plain-text document, not Markdown.</summary>
+        public bool Plain { get; set; }
+
         /// <summary>A hash of the file's text when editing started or it was last saved, to notice that it changed since. Null without a file.</summary>
         public string? BaseHash { get; set; }
     }

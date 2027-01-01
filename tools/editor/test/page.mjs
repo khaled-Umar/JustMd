@@ -31,7 +31,15 @@ class Element {
     this.offsetWidth = 100;
     this.offsetHeight = 50;
     this.box = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
-    const classes = new Set((attributes.class ?? '').split(' ').filter(Boolean));
+    const classes = new Set();
+    Object.defineProperty(this, 'className', {
+      get: () => [...classes].join(' '),
+      set: (names) => {
+        classes.clear();
+        names.split(' ').filter(Boolean).forEach((name) => classes.add(name));
+      },
+    });
+    this.className = attributes.class ?? '';
     this.classList = {
       add: (name) => classes.add(name),
       remove: (name) => classes.delete(name),
@@ -42,15 +50,19 @@ class Element {
   get childNodes() { return this.children; }
   get firstChild() { return this.children[0] ?? null; }
   appendChild(child) {
+    child.detach();
     child.parentNode = this;
     this.children.push(child);
     return child;
   }
   insertBefore(child, next) {
-    child.parentNode.children = child.parentNode.children.filter((other) => other !== child);
+    child.detach();
     child.parentNode = this;
     this.children.splice(this.children.indexOf(next), 0, child);
     return child;
+  }
+  detach() {
+    if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((other) => other !== this);
   }
   replaceChildren(...children) {
     this.children = [];
@@ -66,9 +78,11 @@ class Element {
     for (let node = other; node; node = node.parentNode) if (node === this) return true;
     return false;
   }
+  hasChildNodes() { return this.children.length > 0; }
+  scrollIntoView() { this.ownerDocument.scrolledTo = this; }
   // Selectors of the form tag, [attribute] or tag[attribute].
   matches(selector) {
-    const [, tag, name] = /^([a-z]*)(?:\[([a-z-]+)\])?$/.exec(selector);
+    const [, tag, name] = /^([a-z0-9]*)(?:\[([a-z-]+)\])?$/.exec(selector);
     return (!tag || tag.toUpperCase() === this.tagName) && (!name || name in this.attributes);
   }
   closest(selector) {
@@ -118,7 +132,24 @@ function buildDocument() {
   return document;
 }
 
-export function loadPage(kind) {
+// Elements without void ones in them, attributes and text; nothing is unescaped.
+function parseMarkup(document, root, markup) {
+  let open = root;
+  for (const [, end, tag, rest, text] of markup.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)/g)) {
+    if (text !== undefined) {
+      for (let node = open; node; node = node.parentNode) node.textContent = (node.textContent ?? '') + text;
+    } else if (end) {
+      open = open.parentNode;
+    } else {
+      const attributes = Object.fromEntries([...rest.matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+      const element = open.appendChild(new Element(document, tag, attributes));
+      if (!VOID_TAGS.has(tag)) open = element;
+    }
+  }
+}
+
+// Kind "none" is a plain browser; search is the query of the page's URL.
+export function loadPage(kind, search = '') {
   const document = buildDocument();
   const posted = [];
   const errors = [];
@@ -154,10 +185,28 @@ export function loadPage(kind) {
     addEventListener: (type, callback) => windowListeners.push([type, callback]),
     matchMedia: () => ({ matches: true }),
     getSelection: () => ({ rangeCount: 0, isCollapsed: true }),
+    location: { search },
+    // The "html" of a render message is one "tag text" per line here, or the markup of a plain-text document.
+    DOMPurify: {
+      isSupported: true,
+      addHook: () => {},
+      sanitize: (list) => {
+        const fragment = document.createElement('fragment');
+        if (list.startsWith('<')) {
+          parseMarkup(document, fragment, list);
+          return fragment;
+        }
+        list.split('\n').filter(Boolean).forEach((line) => {
+          const [tag, text] = line.split(' ');
+          fragment.appendChild(Object.assign(document.createElement(tag), { id: text, textContent: text }));
+        });
+        return fragment;
+      },
+    },
   };
   if (kind === 'android') {
     window.justmdHost = { post: (json) => posted.push(JSON.parse(json)) };
-  } else {
+  } else if (kind === 'webview2') {
     window.chrome = {
       webview: {
         postMessage: (message) => posted.push(JSON.parse(JSON.stringify(message))),
@@ -175,6 +224,11 @@ export function loadPage(kind) {
       return timerId;
     },
     clearTimeout: (id) => timers.delete(id),
+    URLSearchParams,
+    IntersectionObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     ResizeObserver: class {
       constructor(callback) { this.callback = callback; }
       observe(element) {
@@ -188,6 +242,7 @@ export function loadPage(kind) {
 
   page.el = (id) => document.getElementById(id);
   page.command = (name) => document.body.querySelectorAll('button[data-cmd]').find((button) => button.dataset.cmd === name);
+  page.window = window;
   page.receive = (message) => (kind === 'android' ? window.JustMdHost.receive(JSON.stringify(message)) : emitToPage(message));
   page.types = () => posted.map((message) => message.type);
   page.last = (type) => posted.filter((message) => message.type === type).at(-1);
@@ -229,6 +284,7 @@ export function loadPage(kind) {
     page.el('scroller').box = { left: 0, right: 360, width: 360, top: 100, height, bottom: 100 + height };
     page.resized(page.el('scroller'));
   };
+  page.render = (extra = {}) => page.receive({ type: 'render', tabId: 1, html: 'h1 One\nh2 Two\n', ...extra });
   page.edit = (extra = {}) => page.receive({ type: 'edit', tabId: 1, revision: 1, markdown: 'one\n', rtl: false, ...extra });
   page.type = (text, at = 1) => page.view.dispatch(page.view.state.tr.insertText(text, at));
   page.content = (extra = {}) => {

@@ -56,6 +56,9 @@ namespace JustMd.Core.Tabs
         /// <summary>Last rendered (unsanitised) HTML, so switching back is instant.</summary>
         public string? CachedHtml { get; set; }
 
+        /// <summary><see cref="CachedHtml"/> shows the document as plain text. Mobile only.</summary>
+        public bool CachedAsPlain { get; set; }
+
         /// <summary>Error to show instead of content when the last read failed.</summary>
         public string? ErrorMessage { get; set; }
 

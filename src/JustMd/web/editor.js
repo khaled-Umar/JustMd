@@ -13,6 +13,10 @@
 // PLAIN_COMMANDS, setHeading (arg is the level as a string, "1" to "6"), and four that need the
 // page's UI: setLink, insertImage and insertTable (open their popovers), toggleRtl.
 //
+// In the Android app the toolbar is a bar above the on-screen keyboard. What does not fit in it is in
+// sheets (Style, Insert, Table, and the popovers turned into sheets), see "editing sheets". Their
+// buttons carry the same data-cmd and data-table names as the toolbar's and run the same way.
+//
 // requestContent is answered with editorContent { tabId, requestId, markdown, rtl }, or, when
 // there is nothing to hand over, with { tabId, requestId, error: 'tooLarge' | 'failed' } alone.
 // With peek: true the host only looks: a later "saved" still means the last request without it.
@@ -20,6 +24,10 @@
 // "edit" may carry draft and draftRtl, unsaved work the host has kept. The editor then starts with
 // those, while markdown and rtl remain what is on disk, so the tab has unsaved changes at once. An
 // entry that is still here at the same revision is shown as it is, draft or not.
+//
+// "edit" with plain: true is a plain-text document (Android only): markdown and draft are its text, and
+// the entry is built from PM.plain. Nothing of the rich schema may then look at its state, so of the
+// commands only undo and redo run. Another kind for the same tab ("Save as") is a new "edit" like any other.
 //
 // back { } is Android's system Back and does what Escape does. Without a shown editor it does nothing.
 //
@@ -59,9 +67,7 @@
 
   var ON_ANDROID = host.kind === 'android';
   var DIRTY_DELAY = 250;
-  // A tap sends mousedown and mouseup back to back, so there the browser reports the new selection
-  // only after the click has been handled.
-  var CLICK_SETTLE_DELAY = ON_ANDROID ? 50 : 0;
+  var SAVED_NOTE_TIME = 3000;
   // Must equal WebMessageParser.MaxMarkdownLength: the host rejects anything longer.
   var MAX_MARKDOWN_LENGTH = 8 * 1024 * 1024;
   // Must equal WebMessageParser.MaxSpellingBlocks, MaxSpellingBlockLength and MaxSpellingTextLength.
@@ -88,6 +94,7 @@
     editor: document.getElementById('editor'),
     scroller: document.getElementById('scroller'),
     btnEdit: document.getElementById('btn-edit'),
+    editbar: document.getElementById('editbar'),
     toolbar: document.getElementById('toolbar'),
     block: document.getElementById('tb-block'),
     tableBar: document.getElementById('table-bar'),
@@ -113,35 +120,59 @@
     tableCols: document.getElementById('pop-table-cols'),
     popSpelling: document.getElementById('pop-spelling'),
     spellingItems: document.getElementById('pop-spelling-items'),
-    spellingAdd: document.getElementById('pop-spelling-add')
+    spellingAdd: document.getElementById('pop-spelling-add'),
+    // Android app only
+    btnSave: document.getElementById('btn-save'),
+    btnTable: document.getElementById('tb-table'),
+    savedNote: document.getElementById('saved-note'),
+    sheetStyle: document.getElementById('sheet-style'),
+    sheetInsert: document.getElementById('sheet-insert'),
+    sheetTable: document.getElementById('sheet-table'),
+    sheetMore: document.getElementById('sheet-more'),
+    moreRtl: document.getElementById('more-rtl')
   };
-  var toolbarButtons = Array.prototype.slice.call(el.toolbar.querySelectorAll('button[data-cmd]'));
-  var tableButtons = Array.prototype.slice.call(el.tableBar.querySelectorAll('button[data-table]'));
+  var commandButtons = buttonsIn([el.toolbar, el.sheetStyle, el.sheetInsert], 'button[data-cmd]');
+  var tableButtons = buttonsIn([el.tableBar, el.sheetTable], 'button[data-table]');
 
   var entries = new Map(); // tabId -> entry, see createEntry
   var activeId = 0;
   var view = null;
   var scrollerHeight = 0; // Android only, see keepCaretInView
+  var editingSheet = null; // Android only, where to go on after the open sheet: { entry, doc, selection }
+  var savedNoteTimer = 0;
   var openPopover = null;
   var spellMenu = null; // what #pop-spelling is showing: { tabId, error, rect, requestId }
   var spellRequests = 0; // page-global, so an id is never reused across edit sessions
 
   var post = viewer.post;
 
+  function buttonsIn(parents, selector) {
+    return parents.reduce(function (found, parent) {
+      return found.concat(Array.prototype.slice.call(parent.querySelectorAll(selector)));
+    }, []);
+  }
+
   // ---------- entries ----------
 
+  function parseText(text, plain) {
+    return plain ? { doc: PM.plain.parse(text), baseline: null } : PM.parse(text);
+  }
+
   function createEntry(msg) {
-    var parsed = PM.parse(typeof msg.markdown === 'string' ? msg.markdown : '');
+    var plain = msg.plain === true;
+    var options = { onEscape: onEscape, underWebView: host.kind === 'webview2' };
+    var parsed = parseText(typeof msg.markdown === 'string' ? msg.markdown : '', plain);
     var draft = parseDraft(msg);
     var start = draft || parsed;
     var state = PM.EditorState.create({
-      schema: PM.schema,
+      schema: plain ? PM.plain.schema : PM.schema,
       doc: start.doc,
-      plugins: PM.basePlugins({ onEscape: onEscape, underWebView: host.kind === 'webview2' }).concat(spellingPlugins(msg))
+      plugins: plain ? PM.plain.plugins(options) : PM.basePlugins(options).concat(spellingPlugins(msg))
     });
     return {
       tabId: msg.tabId,
       revision: msg.revision,
+      plain: plain,
       state: state,
       // Of the text the editor starts with: its blocks refer to their own source lines, not the saved file's.
       baseline: start.baseline,
@@ -156,6 +187,7 @@
       dirtyTimer: 0,
       scrollTop: 0,
       imageBase: typeof msg.imageBase === 'string' ? msg.imageBase : null,
+      untitled: msg.untitled === true,
       externalChange: false,
       listed: false
     };
@@ -165,6 +197,9 @@
   function parseDraft(msg) {
     if (typeof msg.draft !== 'string') {
       return null;
+    }
+    if (msg.plain === true) {
+      return parseText(msg.draft, true); // any text will do, so there is nothing to fall back to
     }
     try {
       return PM.parse(msg.draft);
@@ -227,6 +262,7 @@
     if (always || dirty !== entry.postedDirty) {
       entry.postedDirty = dirty;
       post({ type: 'editorDirty', tabId: entry.tabId, dirty: dirty });
+      syncSaveState();
     }
   }
 
@@ -247,13 +283,18 @@
     detach();
     activeId = entry.tabId;
     viewer.showEditor(entry.tabId, entry.imageBase);
+    var attributes = { 'aria-label': 'Document editor', spellcheck: entry.nativeSpelling ? 'true' : 'false' };
+    if (entry.plain) {
+      attributes.class = 'plain-text';
+    }
     view = new PM.EditorView({ mount: el.editor }, {
       state: entry.state,
       dispatchTransaction: dispatchTransaction,
-      nodeViews: nodeViews,
-      handleClick: onEditorClick,
-      handlePaste: onPaste,
-      attributes: { 'aria-label': 'Document editor', spellcheck: entry.nativeSpelling ? 'true' : 'false' }
+      nodeViews: entry.plain ? undefined : nodeViews,
+      // A tap only places the cursor; on a phone the Link and Insert buttons open the forms.
+      handleClick: ON_ANDROID || entry.plain ? undefined : onEditorClick,
+      handlePaste: entry.plain ? undefined : onPaste,
+      attributes: attributes
     });
     applyDirection(entry);
     el.scroller.scrollTop = top;
@@ -262,12 +303,16 @@
     }
     syncBanner();
     syncToolbar();
+    syncSaveState();
     view.focus();
   }
 
   // Stores the tab's scroll position and removes the view. The entry itself stays.
   function detach() {
     closePopover(false);
+    dropEditingSheet();
+    showSavedNote(false);
+    viewer.setUnsaved(false);
     el.tableBar.hidden = true;
     el.banner.hidden = true;
     if (!view) {
@@ -295,7 +340,7 @@
     }
   }
 
-  // The on-screen keyboard and the table bar shrink the document: a caret that was visible must not
+  // The on-screen keyboard and the banner shrink the document: a caret that was visible must not
   // end up behind them. One the user had scrolled away from stays where it is.
   function keepCaretInView() {
     var box = el.scroller.getBoundingClientRect();
@@ -339,7 +384,7 @@
   function onEditorClick(editorView, pos, event) {
     var target = event.target;
     // The selection settles after this handler returns.
-    setTimeout(function () { showContextPopover(target); }, CLICK_SETTLE_DELAY);
+    setTimeout(function () { showContextPopover(target); }, 0);
     return false;
   }
 
@@ -721,7 +766,15 @@
     return PLAIN_COMMANDS.indexOf(name) >= 0 ? PM.commands[name] : null;
   }
 
+  function isPlainShown() {
+    var entry = entries.get(activeId);
+    return !!entry && entry.plain;
+  }
+
   function runCommand(name, arg, trigger) {
+    if (isPlainShown() && name !== 'undo' && name !== 'redo') {
+      return;
+    }
     if (!view || (PROBES[name] && !PROBES[name](view.state))) {
       return;
     }
@@ -743,6 +796,13 @@
     if (command) {
       closePopover(false);
       command(view.state, view.dispatch, view);
+      view.focus();
+    }
+  }
+
+  function runTableCommand(name) {
+    if (view) {
+      PM.commands.table[name](view.state, view.dispatch, view);
       view.focus();
     }
   }
@@ -769,7 +829,9 @@
       applyDirection(entry);
       noteChange(entry);
       syncToolbar();
-      view.focus();
+      if (!viewer.sheets.current()) { // the Android app's switch for this is in a sheet, which stays open
+        view.focus();
+      }
     }
   }
 
@@ -826,6 +888,16 @@
     }
     var state = view.state;
     var entry = entries.get(activeId);
+    var plain = isPlainShown();
+    el.toolbar.classList.toggle('plain', plain);
+    if (plain) {
+      commandButtons.forEach(function (button) {
+        var name = button.dataset.cmd;
+        button.disabled = (name !== 'undo' && name !== 'redo') || !PM.commands[name](state);
+      });
+      el.btnTable.hidden = true;
+      return;
+    }
     var marks = PM.queries.activeMarks(state);
     var blockType = PM.queries.blockType(state);
     var list = nearest(state, function (n) { return n.type.name === 'bullet_list' || n.type.name === 'ordered_list'; });
@@ -840,11 +912,16 @@
       toggleRtl: !!entry && entry.rtl
     };
 
-    toolbarButtons.forEach(function (button) {
+    commandButtons.forEach(function (button) {
       var name = button.dataset.cmd;
-      var command = plainCommand(name) || PROBES[name];
+      var command = plainCommand(name, button.dataset.arg) || PROBES[name];
       if (command) {
         button.disabled = !command(state);
+      }
+      if (name === 'setParagraph' || name === 'setHeading') {
+        var current = blockType === (name === 'setHeading' ? 'heading-' + button.dataset.arg : 'paragraph');
+        button.setAttribute('aria-pressed', current ? 'true' : 'false');
+        button.disabled = button.disabled && !current; // the command has nothing to do there, but it is the answer
       }
       if (MARK_BUTTONS[name]) {
         button.setAttribute('aria-pressed', marks.has(MARK_BUTTONS[name]) ? 'true' : 'false');
@@ -856,7 +933,11 @@
     el.block.value = /^(paragraph|heading-[1-6])$/.test(blockType) ? blockType : '';
 
     var inTable = PM.queries.inTable(state);
-    el.tableBar.hidden = !inTable;
+    el.tableBar.hidden = ON_ANDROID || !inTable;
+    if (inTable && el.btnTable.hidden) {
+      el.toolbar.scrollLeft = 0; // where the button for it appears
+    }
+    el.btnTable.hidden = !inTable;
     if (inTable) {
       tableButtons.forEach(function (button) {
         button.disabled = !PM.commands.table[button.dataset.table](state);
@@ -867,6 +948,23 @@
   function syncBanner() {
     var entry = entries.get(activeId);
     el.banner.hidden = !entry || !entry.externalChange;
+  }
+
+  // The Android app's top bar: a dot before the name, and Save filled while there is something to save.
+  function syncSaveState() {
+    var entry = entries.get(activeId);
+    if (ON_ANDROID && entry) {
+      viewer.setUnsaved(entry.postedDirty);
+      el.btnSave.classList.toggle('btn-primary', entry.postedDirty || entry.untitled);
+    }
+  }
+
+  function showSavedNote(show) {
+    clearTimeout(savedNoteTimer);
+    el.savedNote.textContent = show ? 'Saved' : '';
+    if (show) {
+      savedNoteTimer = setTimeout(function () { showSavedNote(false); }, SAVED_NOTE_TIME);
+    }
   }
 
   // ---------- popovers ----------
@@ -881,9 +979,13 @@
 
   function showPopover(popover, rect, focusTarget) {
     closePopover(false);
-    popover.hidden = false;
-    openPopover = popover;
-    placePopover(popover, rect);
+    if (ON_ANDROID && popover !== el.popSpelling) {
+      openEditingSheet(popover, true, focusTarget);
+    } else {
+      popover.hidden = false;
+      openPopover = popover;
+      placePopover(popover, rect);
+    }
     if (focusTarget) {
       focusTarget.focus();
       focusTarget.select();
@@ -891,9 +993,6 @@
   }
 
   function placePopover(popover, rect) {
-    if (ON_ANDROID) {
-      return; // viewer.css docks it to the bottom edge, which stays just above the on-screen keyboard
-    }
     var width = popover.offsetWidth;
     var height = popover.offsetHeight;
     var left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
@@ -912,6 +1011,25 @@
       if (refocus && view) {
         view.focus();
       }
+    }
+  }
+
+  // After a button of a form has done its work.
+  function closeForm() {
+    if (!ON_ANDROID) {
+      closePopover(true);
+    } else if (editingSheet) {
+      viewer.sheets.close('pick');
+    }
+  }
+
+  function showFormError(error, field) {
+    error.hidden = false;
+    if (field) {
+      field.focus();
+    }
+    if (ON_ANDROID) {
+      error.scrollIntoView({ block: 'nearest' }); // above the keyboard a form shows little more than one field
     }
   }
 
@@ -950,8 +1068,7 @@
   function applyLink() {
     var href = el.linkHref.value.trim();
     if (!href || !PM.isSafeHref(href)) {
-      el.linkError.hidden = false;
-      el.linkHref.focus();
+      showFormError(el.linkError, el.linkHref);
       return;
     }
     var attrs = { href: href, title: el.linkTitle.value.trim() || null };
@@ -965,18 +1082,18 @@
     } else {
       PM.commands.setLink(attrs)(view.state, view.dispatch, view);
     }
-    closePopover(true);
+    closeForm();
   }
 
   function removeLink() {
     PM.commands.removeLink(view.state, view.dispatch, view);
-    closePopover(true);
+    closeForm();
   }
 
   // The existing "link" message: LinkClassifier and ExternalLinkDialog stay the only way out.
   function openLink() {
     var link = PM.queries.linkAt(view.state);
-    closePopover(true);
+    closeForm();
     if (link && link.href) {
       post({ type: 'link', href: link.href });
     }
@@ -1004,8 +1121,7 @@
     el.imageRefused.hidden = true;
     el.imageError.hidden = true;
     if (!src || !PM.isSafeImageSrc(src)) {
-      el.imageError.hidden = false;
-      el.imageSrc.focus();
+      showFormError(el.imageError, el.imageSrc);
       return;
     }
     var image = selectedImage();
@@ -1017,15 +1133,15 @@
     var done = image ? updateImageAt(view, image.pos, attrs) : PM.commands.insertImage(attrs)(view.state, view.dispatch, view);
     if (!done) {
       // The popover stays open with everything the user typed.
-      el.imageRefused.hidden = false;
+      showFormError(el.imageRefused, null);
       return;
     }
-    closePopover(true);
+    closeForm();
   }
 
   function onImagePicked(msg) {
     var entry = entries.get(msg.tabId || activeId);
-    if (!entry || typeof msg.src !== 'string' || !msg.src) {
+    if (!entry || entry.plain || typeof msg.src !== 'string' || !msg.src) {
       return;
     }
     if (entry.tabId === activeId && openPopover === el.popImage) {
@@ -1043,7 +1159,7 @@
 
   function onImagePasted(msg) {
     var entry = entries.get(msg.tabId);
-    if (!entry || typeof msg.src !== 'string' || !PM.isSafeImageSrc(msg.src)) {
+    if (!entry || entry.plain || typeof msg.src !== 'string' || !PM.isSafeImageSrc(msg.src)) {
       return;
     }
     var shown = entry.tabId === activeId && !!view;
@@ -1069,7 +1185,108 @@
     var rows = clampField(el.tableRows, 1, 100, 3);
     var cols = clampField(el.tableCols, 1, 30, 3);
     PM.commands.insertTable(rows, cols)(view.state, view.dispatch, view);
-    closePopover(true);
+    closeForm();
+  }
+
+  // ---------- editing sheets (Android app only) ----------
+
+  // A sheet takes the focus from the text, which hides the on-screen keyboard. Closing it, in whatever
+  // way, goes back to the same selection, and with the focus the keyboard returns. One sheet may open
+  // the next (Insert, then Image): the way back stays that of the first.
+  function rememberEditing() {
+    editingSheet = { entry: entries.get(activeId), doc: view.state.doc, selection: view.state.selection };
+  }
+
+  function openEditingSheet(element, form, focusTarget) {
+    if (!viewer.sheets.current()) {
+      rememberEditing();
+    }
+    viewer.sheets.open(element, { form: form, focus: focusTarget, returnFocus: resumeEditing });
+  }
+
+  function resumeEditing() {
+    var from = editingSheet;
+    editingSheet = null;
+    if (!from || !view || entries.get(activeId) !== from.entry) {
+      return; // the sheet belonged to another document
+    }
+    // A changed document has moved the selection along already.
+    if (view.state.doc === from.doc && !view.state.selection.eq(from.selection)) {
+      view.dispatch(view.state.tr.setSelection(from.selection));
+    }
+    view.focus();
+  }
+
+  // The editor goes away. The Documents sheet may stay: it is where the user switches and closes documents.
+  function dropEditingSheet() {
+    if (editingSheet || (view && viewer.sheets.current() === el.sheetMore)) {
+      editingSheet = null;
+      viewer.sheets.close('gone');
+    }
+  }
+
+  // Takes the place of the More sheet, but goes back to the text like the editing sheets: as with Save,
+  // the document stays open. If the kind changes, the host sends an "edit" for it.
+  function chooseSaveAs() {
+    var entry = entries.get(activeId);
+    if (!entry) {
+      return;
+    }
+    rememberEditing();
+    viewer.chooseFormat('Save as',
+      { label: 'Markdown (.md)', note: entry.plain ? 'The text can then be formatted' : 'Keeps the formatting' },
+      { label: 'Plain text (.txt)', note: entry.plain ? 'Only text, as it is now' : 'The formatting is removed' },
+      function (format) { post({ type: 'saveAs', tabId: entry.tabId, format: format }); },
+      resumeEditing);
+  }
+
+  function onSheetClick(e) {
+    var button = e.target.closest('button[data-cmd], button[data-table]');
+    if (!button || !view) {
+      return;
+    }
+    if (PROBES[button.dataset.cmd]) {
+      runCommand(button.dataset.cmd, null, button); // opens a form, which replaces this sheet
+      return;
+    }
+    viewer.sheets.close('pick'); // first, so that the command finds the selection in place
+    if (button.dataset.table) {
+      runTableCommand(button.dataset.table);
+    } else {
+      runCommand(button.dataset.cmd, button.dataset.arg, button);
+    }
+  }
+
+  // Turns a popover into a sheet: a heading, the fields in a part that scrolls, and the buttons in
+  // one that stays in view, with Cancel in front.
+  function makeFormSheet(popover) {
+    var title = document.createElement('h2');
+    title.id = popover.id + '-heading';
+    title.className = 'sheet-title';
+    title.textContent = popover.getAttribute('aria-label');
+    var head = document.createElement('div');
+    head.className = 'sheet-head';
+    head.appendChild(title);
+
+    var body = document.createElement('div');
+    body.className = 'sheet-body';
+    var foot = popover.children[popover.children.length - 1];
+    Array.prototype.slice.call(popover.children, 0, -1).forEach(function (child) { body.appendChild(child); });
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn';
+    cancel.textContent = 'Cancel';
+    cancel.setAttribute('data-sheet-close', '');
+    foot.insertBefore(cancel, foot.children[0]);
+    foot.className = 'sheet-foot';
+
+    popover.insertBefore(head, foot);
+    popover.insertBefore(body, foot);
+    popover.className = 'sheet sheet-form';
+    popover.tabIndex = -1;
+    popover.setAttribute('aria-modal', 'true');
+    popover.removeAttribute('aria-label');
+    popover.setAttribute('aria-labelledby', title.id);
   }
 
   // ---------- spelling menu ----------
@@ -1261,7 +1478,7 @@
     }
     var markdown;
     try {
-      markdown = PM.serialize(entry.state.doc, entry.baseline);
+      markdown = entry.plain ? PM.plain.serialize(entry.state.doc) : PM.serialize(entry.state.doc, entry.baseline);
     } catch (e) {
       console.error(e);
       post({ type: 'editorContent', tabId: entry.tabId, requestId: msg.requestId, error: 'failed' });
@@ -1290,8 +1507,12 @@
     entry.savedRtl = entry.pendingSave ? entry.pendingSave.rtl : entry.rtl;
     entry.pendingSave = null;
     entry.externalChange = false;
+    entry.untitled = false;
     syncBanner();
     reportDirty(entry, true);
+    if (ON_ANDROID && entry.tabId === activeId) {
+      showSavedNote(true);
+    }
   }
 
   function onDocumentRenamed(msg) {
@@ -1375,40 +1596,69 @@
     document.getElementById(id).addEventListener('click', action);
   }
 
-  // Losing the focus for a moment hides the on-screen keyboard. So nothing in the bars may take it,
-  // not even a near miss between two buttons, except the list of block styles, which needs the tap;
-  // nor may the buttons of a popover take it from the field being filled in.
+  // Losing the focus for a moment hides the on-screen keyboard. So nothing in the format bar may take
+  // it, not even a near miss between two buttons, nor Save; nor may the buttons of a form take it from
+  // the field being filled in. On mousedown, as cancelling touchstart would stop the bar from scrolling.
   function initTouch() {
-    [el.toolbar, el.tableBar].forEach(function (bar) {
-      bar.addEventListener('mousedown', function (e) {
-        if (!e.target.closest('select')) {
-          e.preventDefault();
-        }
-      });
+    [el.editbar, el.btnSave].forEach(function (part) {
+      part.addEventListener('mousedown', function (e) { e.preventDefault(); });
     });
     [el.popLink, el.popImage, el.popTable].forEach(function (popover) {
+      makeFormSheet(popover);
       popover.addEventListener('mousedown', function (e) {
         if (e.target.closest('button')) {
           e.preventDefault();
         }
       });
     });
-    // Only Save and Done stay pinned: a third button would leave a phone hardly any room for the rest.
-    var saveAs = document.getElementById('tb-save-as');
-    el.toolbar.insertBefore(saveAs, saveAs.parentNode);
+    // Right below the field each is about, as the rest of the form may be out of view.
+    el.linkTitle.parentNode.parentNode.insertBefore(el.linkError, el.linkTitle.parentNode);
+    el.imageAlt.parentNode.parentNode.insertBefore(el.imageError, el.imageAlt.parentNode);
+
+    [['tb-style', el.sheetStyle], ['tb-insert', el.sheetInsert], ['tb-table', el.sheetTable]].forEach(function (pair) {
+      bind(pair[0], function () {
+        if (view) {
+          openEditingSheet(pair[1], false, null);
+        }
+      });
+      pair[1].addEventListener('click', onSheetClick);
+    });
+    bind('btn-finish', requestExit);
+    bind('btn-save', currentTab('save'));
+    bind('more-save-as', chooseSaveAs);
+    bind('more-rtl', function () {
+      runCommand('toggleRtl', null, null);
+      syncMoreSheet();
+    });
     new ResizeObserver(keepCaretInView).observe(el.scroller);
   }
 
-  function init() {
-    viewer.setHooks({ message: onHostMessage, tabs: onTabs, hidden: detach });
+  function syncMoreSheet() {
+    var entry = entries.get(activeId);
+    el.moreRtl.hidden = isPlainShown(); // each line has its own direction there
+    el.moreRtl.setAttribute('aria-checked', entry && entry.rtl ? 'true' : 'false');
+  }
 
-    el.btnEdit.addEventListener('click', function () {
+  function currentTab(type) {
+    return function () {
+      if (activeId) {
+        post({ type: type, tabId: activeId });
+      }
+    };
+  }
+
+  function init() {
+    viewer.setHooks({ message: onHostMessage, tabs: onTabs, hidden: detach, moreOpening: syncMoreSheet });
+
+    function toggleEditing() {
       if (view) {
         requestExit();
       } else if (viewer.currentTabId()) {
         post({ type: 'enterEdit', tabId: viewer.currentTabId() });
       }
-    });
+    }
+    el.btnEdit.addEventListener('click', toggleEditing);
+    bind('btn-edit-float', toggleEditing);
 
     // Buttons must not take the focus (and with it the selection) away from the document.
     [el.toolbar, el.tableBar].forEach(function (bar) {
@@ -1426,9 +1676,8 @@
     });
     el.tableBar.addEventListener('click', function (e) {
       var button = e.target.closest('button[data-table]');
-      if (button && view) {
-        PM.commands.table[button.dataset.table](view.state, view.dispatch, view);
-        view.focus();
+      if (button) {
+        runTableCommand(button.dataset.table);
       }
     });
     el.block.addEventListener('change', function () {
@@ -1439,13 +1688,6 @@
       runCommand(heading ? 'setHeading' : 'setParagraph', heading ? heading[1] : null, null);
     });
 
-    function currentTab(type) {
-      return function () {
-        if (activeId) {
-          post({ type: type, tabId: activeId });
-        }
-      };
-    }
     bind('tb-save', currentTab('save'));
     bind('tb-save-as', currentTab('saveAs'));
     bind('tb-done', requestExit);
@@ -1494,9 +1736,7 @@
       onEscape();
     });
     el.scroller.addEventListener('scroll', function () {
-      // On Android the document also scrolls when the on-screen keyboard appears, often because of
-      // the very tap that opened the popover, and a docked popover does not depend on it.
-      if (openPopover && !popoverHasFocus() && !ON_ANDROID) {
+      if (openPopover && !popoverHasFocus()) {
         closePopover(false);
       }
     }, { passive: true });

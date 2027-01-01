@@ -104,7 +104,8 @@ namespace JustMd.Mobile.Core
         /// taken and the name the provider gave it, or null when the user cancelled. The document exists
         /// (possibly empty) when this returns.
         /// </summary>
-        Task<DocumentRef?> PickSaveTargetAsync(string suggestedName);
+        /// <param name="isPlain">Whether to create a plain-text document instead of a Markdown one.</param>
+        Task<DocumentRef?> PickSaveTargetAsync(string suggestedName, bool isPlain);
 
         /// <summary>
         /// Asks a question with three buttons. <see cref="ThreeWayChoice.Cancel"/> also when the dialog is

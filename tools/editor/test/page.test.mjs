@@ -145,12 +145,14 @@ test('images from the clipboard and from a folder are asked for on Windows only'
   }
 });
 
-test('android: a tap on the bars or on a popover button never takes the focus', () => {
+test('android: a tap on the format bar, Save or a form button never takes the focus', () => {
   const page = editing('android');
   assert.equal(page.fire(page.command('toggleBold'), 'mousedown').defaultPrevented, true);
   assert.equal(page.fire(page.el('toolbar'), 'mousedown').defaultPrevented, true);
-  assert.equal(page.fire(page.el('table-bar'), 'mousedown').defaultPrevented, true);
-  assert.equal(page.fire(page.el('tb-block'), 'mousedown').defaultPrevented, false);
+  for (const id of ['editbar', 'tb-style', 'tb-insert', 'tb-table', 'btn-save']) {
+    assert.equal(page.fire(page.el(id), 'mousedown').defaultPrevented, true, id);
+  }
+  assert.equal(page.fire(page.el('toolbar'), 'touchstart').defaultPrevented, false, 'the bar has to scroll');
   assert.equal(page.fire(page.el('pop-link-apply'), 'mousedown').defaultPrevented, true);
   assert.equal(page.fire(page.el('pop-link-href'), 'mousedown').defaultPrevented, false);
 });
@@ -162,24 +164,25 @@ test('webview2: only the buttons of the bars keep the focus in the document', ()
   assert.equal(page.fire(page.el('pop-link-apply'), 'mousedown').defaultPrevented, false);
 });
 
-test('a tapped link opens its popover, which only Android keeps through a scroll', () => {
-  for (const kind of KINDS) {
-    const page = editing(kind, { markdown: '[site](https://example.com)\n' });
-    page.runTimers();
-    const link = page.document.createElement('a');
-    page.view.props.handleClick(page.view, 2, { target: link });
-    assert.deepEqual(page.timerDelays(), [kind === 'android' ? 50 : 0]);
-    page.view.dispatch(page.view.state.tr.setSelection(TextSelection.create(page.view.state.doc, 3)));
-    page.runTimers();
-    const popover = page.el('pop-link');
-    assert.equal(popover.hidden, false);
-    assert.equal(page.el('pop-link-href').value, 'https://example.com');
-    assert.equal('top' in popover.style, kind === 'webview2', 'the style sheet places it on Android');
-    page.fire(page.el('scroller'), 'scroll');
-    assert.equal(popover.hidden, kind === 'webview2');
-    page.fire(page.el('editor'), 'mousedown');
-    assert.equal(popover.hidden, true);
-  }
+test('webview2: a clicked link opens its popover, and a scroll closes it', () => {
+  const page = editing('webview2', { markdown: '[site](https://example.com)\n' });
+  page.runTimers();
+  const link = page.document.createElement('a');
+  page.view.props.handleClick(page.view, 2, { target: link });
+  assert.deepEqual(page.timerDelays(), [0]);
+  page.view.dispatch(page.view.state.tr.setSelection(TextSelection.create(page.view.state.doc, 3)));
+  page.runTimers();
+  const popover = page.el('pop-link');
+  assert.equal(popover.hidden, false);
+  assert.equal(page.el('pop-link-href').value, 'https://example.com');
+  assert.equal('top' in popover.style, true);
+  page.fire(page.el('scroller'), 'scroll');
+  assert.equal(popover.hidden, true);
+});
+
+test('android: a tapped link only places the cursor', () => {
+  const page = editing('android', { markdown: '[site](https://example.com)\n' });
+  assert.equal(page.view.props.handleClick, undefined);
 });
 
 test('the recent files menu survives a resize on Android only', () => {
@@ -217,18 +220,12 @@ test('the indent buttons change the level of a list item', () => {
   assert.equal(page.content().markdown, '- a\n- b\n');
 });
 
-test('"Save as" leaves the pinned buttons on Android only, and still works', () => {
+test('Save, "Save as" and Done stay together at the end of the toolbar', () => {
   for (const kind of KINDS) {
     const page = editing(kind);
-    const saveAs = page.el('tb-save-as');
-    const pinned = page.el('tb-done').parentNode;
-    assert.equal(pinned.contains(saveAs), kind === 'webview2');
-    assert.equal(pinned.contains(page.el('tb-save')), true);
-    if (kind === 'android') {
-      const { children } = page.el('toolbar');
-      assert.deepEqual(children.slice(-2), [saveAs, pinned]);
-    }
-    page.tap(saveAs);
+    const end = page.el('toolbar').children.at(-1);
+    assert.deepEqual(end.children.map((button) => button.id), ['tb-save', 'tb-save-as', 'tb-done']);
+    page.tap(page.el('tb-save-as'));
     assert.deepEqual(page.last('saveAs'), { type: 'saveAs', tabId: 1 });
   }
 });

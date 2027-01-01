@@ -7,6 +7,7 @@
   'use strict';
 
   var host = window.JustMdHost;
+  var ON_ANDROID = host.kind === 'android';
 
   // Must match MarkdownRenderer.HeadingIdPrefix in JustMd.Core.
   var HEADING_ID_PREFIX = 'user-content-';
@@ -38,7 +39,30 @@
     recentItems: document.getElementById('pop-recent-items'),
     recentClear: document.getElementById('pop-recent-clear'),
     selectionCopy: document.getElementById('selection-copy'),
-    dropOverlay: document.getElementById('drop-overlay')
+    dropOverlay: document.getElementById('drop-overlay'),
+    // Android app only
+    docName: document.getElementById('btn-doc-name'),
+    docNameDot: document.getElementById('doc-name-dot'),
+    docNameText: document.getElementById('doc-name-text'),
+    btnDocs: document.getElementById('btn-docs'),
+    docsCount: document.getElementById('docs-count'),
+    docsDot: document.getElementById('docs-dot'),
+    btnMore: document.getElementById('btn-more'),
+    btnEditFloat: document.getElementById('btn-edit-float'),
+    welcomeRecent: document.getElementById('welcome-recent'),
+    scrim: document.getElementById('scrim'),
+    sheetDocs: document.getElementById('sheet-docs'),
+    docsList: document.getElementById('docs-list'),
+    sheetMore: document.getElementById('sheet-more'),
+    moreEditing: document.getElementById('more-editing'),
+    moreOutline: document.getElementById('btn-more-outline'),
+    moreTooLarge: document.getElementById('more-too-large'),
+    sheetFormat: document.getElementById('sheet-format'),
+    formatTitle: document.getElementById('sheet-format-title'),
+    zoomOut: document.getElementById('btn-zoom-out'),
+    zoomIn: document.getElementById('btn-zoom-in'),
+    zoomValue: document.getElementById('zoom-value'),
+    themeChoice: document.getElementById('theme-choice')
   };
 
   var imageBase = null;
@@ -51,8 +75,9 @@
   var currentTabId = 0;
   var contentTabId = 0; // tab whose document is in #content (and whose headings fill the outline)
   var editExit = null;  // { tabId, scrollTop } from leaving the editor, applied by the next render
+  var contentPlain = false; // whether #content shows a plain-text document (Android only)
   var tooLargeToEdit = false;
-  var editorHooks = null; // set by editor.js: { message(msg), tabs(tabs), hidden() }
+  var editorHooks = null; // set by editor.js: { message(msg), tabs(tabs), hidden(), moreOpening() (optional) }
   var devSink = null;     // dev-only stand-in for the host in a plain browser (see editor.js)
   var reportTimer = 0;
   var pendingRestore = null; // { top, until } re-applied while images load, until the user scrolls
@@ -73,6 +98,13 @@
 
   // The host owns the list. The page answers with an index into the revision it was sent, never a path.
   var recent = { revision: 0, files: [], returnFocus: null };
+
+  // Android app only. Zoom steps are in percent; the messages carry them as a factor (1.15).
+  var ZOOM_STEPS = [85, 100, 115, 130, 150, 175];
+  var phone = { tabs: [], activeId: 0, zoom: 100, unsaved: false };
+  var sheet = null;            // the open overlay: { element, form, returnFocus, onClose, covered }
+  var pickFormat = null;       // what the open format chooser does with the choice, see chooseFormat
+  var overlayReported = false; // what the last "overlay" message said
 
   // The floating Copy button. "dismissed" keeps it away until the selection changes.
   var SELECTION_COPY_DELAY = 200;
@@ -122,20 +154,30 @@
         if (editorHooks) {
           editorHooks.tabs(msg.tabs || []);
         }
+        if (ON_ANDROID) {
+          updateDocuments(msg.tabs || [], msg.activeTabId || 0);
+        }
         break;
       case 'theme': applyTheme(msg.theme, msg.mode); break;
       case 'outline':
+        if (ON_ANDROID) {
+          break; // a panel over the text there, which never opens by itself
+        }
         setOutlineWidth(msg.width, false);
         setOutlineVisible(!!msg.visible, false);
         break;
-      case 'toggleOutline': setOutlineVisible(!outline.visible, true); break;
+      case 'toggleOutline': toggleOutline(); break;
       case 'copied': onCopied(msg.id, !!msg.ok); break;
       case 'scrollTo': scrollToFragment(msg.fragment); break;
       case 'selectAll': selectAllContent(); break;
       case 'recent': updateRecent(msg); break;
       case 'toggleRecent': toggleRecentMenu(); break;
       case 'back':
-        // Android's Back closes this menu first, as Escape does; otherwise it is the editor's to handle.
+        // Android's Back closes what lies on top first, as Escape does: a sheet or the outline panel
+        // (only one is ever open), then this menu. Otherwise it is the editor's to handle.
+        if (closeSheet('back')) {
+          break;
+        }
         if (!el.popRecent.hidden) {
           closeRecentMenu(true);
         } else if (editorHooks) {
@@ -145,6 +187,11 @@
       case 'selectionCopy':
         selectionCopy.enabled = !!msg.visible;
         refreshSelectionCopy();
+        break;
+      case 'zoom':
+        if (ON_ANDROID) {
+          applyZoom(msg.zoom);
+        }
         break;
       default:
         // edit, exitEdit, editorCommand, ... belong to editor.js.
@@ -176,6 +223,10 @@
     }
     updateEditButton();
     refreshSelectionCopy();
+    if (ON_ANDROID) {
+      updatePhoneBar();
+      closeOrphanedSheet();
+    }
   }
 
   function updateEditButton() {
@@ -184,6 +235,7 @@
     el.btnEdit.disabled = tooLargeToEdit && !editing;
     el.btnEdit.setAttribute('aria-pressed', editing ? 'true' : 'false');
     el.btnEdit.title = editing ? 'Finish editing (F2)' : (tooLargeToEdit ? 'Too large to edit' : 'Edit (F2)');
+    el.btnEditFloat.hidden = editing || el.btnEdit.hidden || el.btnEdit.disabled;
   }
 
   // Shows the editor root in place of #content. Only editor.js calls this, and only in response
@@ -425,6 +477,9 @@
   function updateRecent(msg) {
     recent.revision = msg.revision || 0;
     recent.files = Array.isArray(msg.recent) ? msg.recent : [];
+    if (ON_ANDROID) {
+      refreshDocumentLists();
+    }
     if (el.popRecent.hidden) {
       return;
     }
@@ -557,9 +612,12 @@
     el.btnRecent.setAttribute('aria-expanded', 'false');
     var target = recent.returnFocus;
     recent.returnFocus = null;
-    if (!restoreFocus) {
-      return;
+    if (restoreFocus) {
+      returnFocusTo(target);
     }
+  }
+
+  function returnFocusTo(target) {
     if (target && target !== el.body) {
       target.focus({ preventScroll: true });
       if (document.activeElement === target) {
@@ -633,7 +691,7 @@
       }
     }, true);
     window.addEventListener('resize', function () {
-      if (host.kind !== 'android') {
+      if (!ON_ANDROID) {
         closeRecentMenu(true);
       } else if (!el.popRecent.hidden) {
         // Opening the menu takes the focus from the editor, which hides the on-screen keyboard and
@@ -821,14 +879,15 @@
     imageBase = typeof msg.imageBase === 'string' ? msg.imageBase : null;
     var fragment = purify.sanitize(String(msg.html || ''), PURIFY_CONFIG);
     decorate(fragment);
-    if (!fragment.hasChildNodes()) {
+    if (!fragment.hasChildNodes() || (msg.plain === true && !fragment.textContent)) {
       var hint = document.createElement('p');
       hint.className = 'empty-hint';
       hint.textContent = 'This document is empty.';
-      fragment.appendChild(hint);
+      fragment.replaceChildren(hint);
     }
     el.content.replaceChildren(fragment);
     contentTabId = msg.tabId || 0;
+    contentPlain = msg.plain === true;
     tooLargeToEdit = !!msg.tooLarge;
 
     showOnly(el.content);
@@ -1005,6 +1064,9 @@
       label.className = 'tree-label';
       label.textContent = node.text;
       label.title = node.text;
+      if (ON_ANDROID) {
+        label.dir = 'auto';
+      }
 
       row.appendChild(toggle);
       row.appendChild(label);
@@ -1111,6 +1173,11 @@
   }
 
   function activateNode(node) {
+    if (ON_ANDROID) {
+      closeSheet('pick');
+      scrollToElement(node.heading);
+      return;
+    }
     scrollToElement(node.heading);
     if (window.matchMedia('(max-width: 860px)').matches) {
       setOutlineVisible(false, true);
@@ -1242,8 +1309,9 @@
     var box = el.outline.getBoundingClientRect();
     var r = row.getBoundingClientRect();
     var margin = 24;
-    if (r.top < box.top + margin) {
-      el.outline.scrollTop -= (box.top + margin) - r.top;
+    var topMargin = ON_ANDROID ? 72 : margin; // the panel's heading stays in view there
+    if (r.top < box.top + topMargin) {
+      el.outline.scrollTop -= (box.top + topMargin) - r.top;
     } else if (r.bottom > box.bottom - margin) {
       el.outline.scrollTop += r.bottom - (box.bottom - margin);
     }
@@ -1254,11 +1322,12 @@
   // First top-level block at or below the top of the viewport, with its offset, so the reading
   // position can be restored after the content column changes width.
   function captureReadingAnchor() {
-    if (el.content.hidden) {
-      return null;
-    }
+    return el.content.hidden ? null : readingAnchorIn(el.content);
+  }
+
+  function readingAnchorIn(root) {
     var top = el.scroller.getBoundingClientRect().top;
-    var children = el.content.children;
+    var children = root.children;
     for (var i = 0; i < children.length; i++) {
       var r = children[i].getBoundingClientRect();
       if (r.bottom > top) {
@@ -1289,7 +1358,9 @@
 
     outline.visible = visible;
     el.body.classList.toggle('outline-open', visible);
-    el.btnOutline.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    if (!ON_ANDROID) {
+      el.btnOutline.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    }
     el.btnOutline.setAttribute('aria-expanded', visible ? 'true' : 'false');
 
     if (visible) {
@@ -1302,6 +1373,16 @@
 
     if (notifyHost) {
       post({ type: 'outline', visible: visible });
+    }
+  }
+
+  function toggleOutline() {
+    if (!ON_ANDROID) {
+      setOutlineVisible(!outline.visible, true);
+    } else if (sheet && sheet.element === el.outline) {
+      closeSheet('close');
+    } else {
+      openOutlinePanel();
     }
   }
 
@@ -1387,6 +1468,7 @@
     el.root.setAttribute('data-mode', m);
     el.btnTheme.title = 'Theme: ' + THEME_LABELS[m] + ' (Ctrl+T)';
     el.btnTheme.setAttribute('aria-label', 'Theme: ' + THEME_LABELS[m] + '. Click to change.');
+    el.themeChoice.querySelectorAll('input').forEach(function (input) { input.checked = input.value === m; });
   }
 
   // ---------- copy ----------
@@ -1544,6 +1626,18 @@
     }
   }
 
+  // The browser puts an empty line between two paragraphs, but those of a plain-text document are its lines.
+  function onPlainCopy(e) {
+    var selection = window.getSelection();
+    if (!contentPlain || !selection.rangeCount || selection.isCollapsed) {
+      return;
+    }
+    var part = selection.getRangeAt(0).cloneContents();
+    var lines = Array.prototype.map.call(part.querySelectorAll('p'), function (line) { return line.textContent; });
+    e.clipboardData.setData('text/plain', lines.length ? lines.join('\n') : part.textContent);
+    e.preventDefault();
+  }
+
   function onSelectionCopied(ok) {
     if (el.selectionCopy.hidden) {
       return;
@@ -1669,6 +1763,451 @@
     }
   }
 
+  // ---------- sheets (Android app only) ----------
+
+  // One overlay at a time: a bottom sheet or the outline panel. Everything behind it is inert, the
+  // focus moves into it and goes back to where it was, and the host's "back" closes it.
+  //
+  // The element is a child of <body> with class "sheet", role="dialog", aria-modal, aria-labelledby,
+  // tabindex="-1" and hidden. A click on anything with [data-sheet-close] closes the open sheet.
+  //
+  // options, all optional:
+  //   form         true: a tap on the dimmed area does not close it
+  //   focus        the element to focus first (default: the sheet, so that its heading is read out)
+  //   returnFocus  an element, or a function that puts the focus back itself (default: what had the
+  //                focus; for a sheet opened from another sheet, whatever that one would go back to)
+  //   onClose      called with the reason: 'close', 'scrim', 'back', 'escape', 'replaced', or what
+  //                the caller gave to close()
+  // Returns false when there are no sheets (Windows) or this one is already open.
+  function openSheet(element, options) {
+    if (!ON_ANDROID || (sheet && sheet.element === element)) {
+      return false;
+    }
+    options = options || {};
+    var returnFocus = options.returnFocus || (sheet ? sheet.returnFocus : document.activeElement);
+    if (sheet) {
+      endSheet('replaced');
+    }
+
+    sheet = { element: element, form: !!options.form, returnFocus: returnFocus, onClose: options.onClose, covered: cover(element) };
+    el.body.classList.add('overlay-open');
+    el.scrim.hidden = false;
+    element.hidden = false;
+    (options.focus || element).focus({ preventScroll: true });
+    reportOverlay();
+    return true;
+  }
+
+  // Returns whether there was a sheet to close.
+  function closeSheet(reason) {
+    if (!sheet) {
+      return false;
+    }
+    var closed = endSheet(reason || 'close');
+    if (!sheet) { // onClose may have opened the next one
+      if (typeof closed.returnFocus === 'function') {
+        closed.returnFocus();
+      } else {
+        returnFocusTo(closed.returnFocus);
+      }
+    }
+    reportOverlay();
+    return true;
+  }
+
+  function endSheet(reason) {
+    var closed = sheet;
+    sheet = null;
+    closed.covered.forEach(function (item) {
+      item.element.removeAttribute('inert');
+      if (item.ariaHidden === null) {
+        item.element.removeAttribute('aria-hidden');
+      } else {
+        item.element.setAttribute('aria-hidden', item.ariaHidden);
+      }
+    });
+    el.body.classList.remove('overlay-open');
+    el.scrim.hidden = true;
+    if (closed.element !== el.outline) { // setOutlineVisible hides that one, and first notes its scroll position
+      closed.element.hidden = true;
+    }
+    if (closed.onClose) {
+      closed.onClose(reason);
+    }
+    return closed;
+  }
+
+  // Takes everything but the overlay and the dimmed area out of reach.
+  function cover(element) {
+    var covered = [];
+    for (var node = element; node !== el.body; node = node.parentNode) {
+      Array.prototype.forEach.call(node.parentNode.children, function (other) {
+        if (other !== node && other !== el.scrim) {
+          covered.push({ element: other, ariaHidden: other.getAttribute('aria-hidden') });
+          other.setAttribute('inert', '');
+          other.setAttribute('aria-hidden', 'true');
+        }
+      });
+    }
+    return covered;
+  }
+
+  // The host forwards Back while something is open.
+  function reportOverlay() {
+    if (overlayReported !== !!sheet) {
+      overlayReported = !!sheet;
+      post({ type: 'overlay', open: overlayReported });
+    }
+  }
+
+  // The outline without its document, or the list of documents on the welcome screen.
+  function closeOrphanedSheet() {
+    if (sheet && ((sheet.element === el.outline && el.content.hidden) || (sheet.element === el.sheetDocs && !el.welcome.hidden))) {
+      closeSheet('gone');
+    }
+  }
+
+  function initSheets() {
+    el.scrim.addEventListener('click', function () {
+      if (sheet && !sheet.form) {
+        closeSheet('scrim');
+      }
+    });
+    document.addEventListener('click', function (e) {
+      if (sheet && e.target.closest && e.target.closest('[data-sheet-close]')) {
+        closeSheet('close');
+      }
+    });
+    // In the capture phase, so that Escape never also leaves edit mode.
+    document.addEventListener('keydown', function (e) {
+      if (sheet && e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSheet('escape');
+      }
+    }, true);
+  }
+
+  // ---------- phone layout (Android app only) ----------
+
+  function updateDocuments(tabs, activeId) {
+    phone.tabs = tabs;
+    phone.activeId = activeId;
+    updatePhoneBar();
+    refreshDocumentLists();
+  }
+
+  function updatePhoneBar() {
+    // Nothing to name or to list: the welcome screen, or the moment before the first document.
+    var bare = !el.welcome.hidden || (!phone.tabs.length && el.error.hidden);
+    var active = phone.tabs.find(function (tab) { return tab.id === phone.activeId; });
+    var name = active ? active.name : 'JustMd';
+    el.appTitle.hidden = !bare;
+    el.docName.hidden = bare;
+    el.docNameText.textContent = name;
+    el.docNameDot.hidden = !phone.unsaved;
+    el.docName.setAttribute('aria-label', name + (phone.unsaved ? ', unsaved changes' : '') + ', open documents');
+
+    var count = phone.tabs.length;
+    var unsaved = phone.tabs.some(function (tab) { return tab.dirty && tab.id !== phone.activeId; });
+    el.btnDocs.hidden = bare;
+    el.btnDocs.setAttribute('aria-label', 'Open documents, ' + count + ' open' + (unsaved ? ', another document has unsaved changes' : ''));
+    el.docsCount.textContent = String(count);
+    el.docsDot.hidden = !unsaved;
+  }
+
+  // Whether the document in the editor has unsaved changes. editor.js knows first.
+  function setUnsaved(unsaved) {
+    if (ON_ANDROID && phone.unsaved !== unsaved) {
+      phone.unsaved = unsaved;
+      updatePhoneBar();
+    }
+  }
+
+  function openDocumentsSheet(opener) {
+    var current = buildDocumentsList();
+    openSheet(el.sheetDocs, { returnFocus: opener });
+    if (current) {
+      el.docsList.scrollTop = Math.max(0, current.offsetTop - (el.docsList.clientHeight - current.offsetHeight) / 2);
+    }
+  }
+
+  // Rebuilds what is on screen after new "tabs" or "recent".
+  function refreshDocumentLists() {
+    keepListPlace(el.welcomeRecent, el.scroller, el.scroller, buildWelcomeRecent);
+    if (sheet && sheet.element === el.sheetDocs) {
+      keepListPlace(el.docsList, el.docsList, el.sheetDocs, buildDocumentsList);
+    }
+  }
+
+  // The focus stays at its position in the list when the row it was on is gone.
+  function keepListPlace(list, scroller, fallback, build) {
+    var index = Array.prototype.indexOf.call(list.querySelectorAll('button'), document.activeElement);
+    var top = scroller.scrollTop;
+    build();
+    if (index >= 0) {
+      var buttons = list.querySelectorAll('button');
+      (buttons[Math.min(index, buttons.length - 1)] || fallback).focus({ preventScroll: true });
+      scroller.scrollTop = top;
+    }
+  }
+
+  // Returns the row of the current document.
+  function buildDocumentsList() {
+    var currentRow = null;
+    el.docsList.replaceChildren();
+    if (phone.tabs.length) {
+      var rows = phone.tabs.map(function (tab) {
+        var current = tab.id === phone.activeId;
+        var row = documentRow({
+          name: tab.name,
+          // The host sends the name again when it does not know the location.
+          location: tab.path !== tab.name ? tab.path : '',
+          state: tab.dirty ? 'Unsaved' : (tab.editing ? 'Editing' : ''),
+          open: function () {
+            closeSheet('pick');
+            if (!current) {
+              post({ type: 'activateTab', tabId: tab.id });
+            }
+          },
+          removeLabel: 'Close ' + tab.name,
+          remove: function () { post({ type: 'closeTab', tabId: tab.id }); }
+        });
+        if (current) {
+          row.classList.add('current');
+          row.firstChild.setAttribute('aria-current', 'true');
+          currentRow = row;
+        }
+        return row;
+      });
+      addSection(el.docsList, 'Open', rows);
+    }
+    addRecentSection(el.docsList);
+    return currentRow;
+  }
+
+  function buildWelcomeRecent() {
+    el.welcomeRecent.replaceChildren();
+    el.welcomeRecent.hidden = !addRecentSection(el.welcomeRecent);
+  }
+
+  // The files that are not open now. Each keeps its index in the list the host sent.
+  function addRecentSection(container) {
+    var rows = [];
+    recent.files.forEach(function (file, index) {
+      if (file.open) {
+        return;
+      }
+      rows.push(documentRow({
+        name: file.name,
+        location: file.path.slice(0, Math.max(0, file.path.lastIndexOf('\\'))),
+        state: '',
+        open: function () {
+          closeSheet('pick');
+          openRecentFile(index);
+        },
+        removeLabel: 'Remove ' + file.name + ' from recent files',
+        remove: function () { removeRecentFile(index); }
+      }));
+    });
+    if (!rows.length) {
+      return false;
+    }
+    addSection(container, 'Recent', rows);
+
+    var clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'sheet-row clear-recent';
+    clear.textContent = 'Clear recent files';
+    clear.addEventListener('click', function () { post({ type: 'clearRecent' }); });
+    container.appendChild(clear);
+    return true;
+  }
+
+  function addSection(container, title, rows) {
+    var heading = document.createElement('h3');
+    heading.className = 'list-heading';
+    heading.textContent = title;
+    var list = document.createElement('ul');
+    list.className = 'doc-list';
+    list.setAttribute('role', 'list');
+    list.setAttribute('aria-label', title);
+    rows.forEach(function (row) { list.appendChild(row); });
+    container.appendChild(heading);
+    container.appendChild(list);
+  }
+
+  // Names and locations are untrusted: text only.
+  function documentRow(options) {
+    var row = document.createElement('li');
+    row.className = 'doc-row';
+
+    var open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'doc-open';
+    open.addEventListener('click', options.open);
+    open.appendChild(textSpan('one-line', options.name, 'auto'));
+
+    if (options.location || options.state) {
+      var detail = textSpan('doc-detail', '', 'ltr');
+      if (options.location) {
+        detail.appendChild(textSpan('one-line', options.location, 'ltr'));
+      }
+      if (options.state) {
+        detail.appendChild(textSpan('doc-state', (options.location ? '\u00a0\u00b7 ' : '') + options.state, 'ltr'));
+      }
+      open.appendChild(detail);
+    }
+
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'icon-btn';
+    remove.setAttribute('aria-label', options.removeLabel);
+    remove.innerHTML = CLOSE_ICON;
+    remove.addEventListener('click', options.remove);
+
+    row.appendChild(open);
+    row.appendChild(remove);
+    return row;
+  }
+
+  function textSpan(className, text, dir) {
+    var span = document.createElement('span');
+    span.className = className;
+    span.dir = dir;
+    span.textContent = text;
+    return span;
+  }
+
+  function openMoreSheet() {
+    var editing = !el.editor.hidden;
+    if (editing && editorHooks && editorHooks.moreOpening) {
+      editorHooks.moreOpening(); // to bring the rows in #more-editing up to date
+    }
+    el.moreEditing.hidden = !editing;
+    el.moreOutline.hidden = el.content.hidden; // it lists the headings of the document being read
+    el.moreTooLarge.hidden = el.content.hidden || !tooLargeToEdit;
+    openSheet(el.sheetMore, { returnFocus: el.btnMore });
+  }
+
+  // Asks for a kind of file. md and txt are the texts of the two rows, { label, note }; pick gets
+  // 'md' or 'txt' once the sheet has closed.
+  function chooseFormat(title, md, txt, pick, returnFocus) {
+    el.formatTitle.textContent = title;
+    [['md', md], ['txt', txt]].forEach(function (row) {
+      document.getElementById('format-' + row[0] + '-label').textContent = row[1].label;
+      document.getElementById('format-' + row[0] + '-note').textContent = row[1].note;
+    });
+    pickFormat = pick;
+    openSheet(el.sheetFormat, { returnFocus: returnFocus });
+  }
+
+  function chooseNewFile() {
+    chooseFormat('New file',
+      { label: 'Markdown document (.md)', note: 'With headings, lists, tables and other formatting' },
+      { label: 'Plain text (.txt)', note: 'Only text, without formatting' },
+      function (format) { post({ type: 'newFile', format: format }); });
+  }
+
+  function openOutlinePanel() {
+    if (el.content.hidden) {
+      return;
+    }
+    setOutlineVisible(true, false);
+    openSheet(el.outline, {
+      returnFocus: sheet ? null : el.btnOutline,
+      onClose: function () { setOutlineVisible(false, false); }
+    });
+    if (outline.activeNode) {
+      refreshActiveDisplay(true);
+    }
+  }
+
+  // The text size applies to #content and #editor only: viewer.css has one rule per step.
+  function applyZoom(factor) {
+    var percent = Number(factor) * 100;
+    if (!(percent > 0)) {
+      return;
+    }
+    var step = ZOOM_STEPS.reduce(function (best, other) {
+      return Math.abs(other - percent) < Math.abs(best - percent) ? other : best;
+    });
+    if (step !== phone.zoom) {
+      var root = el.editor.hidden ? el.content : el.editor;
+      if (root.children.length === 1 && root.children[0].tagName === 'DIV') {
+        root = root.children[0]; // the wrapper of a right-to-left or a plain-text document
+      }
+      var anchor = readingAnchorIn(root);
+      phone.zoom = step;
+      el.root.setAttribute('data-zoom', String(step));
+      restoreReadingAnchor(anchor);
+    }
+    el.zoomValue.textContent = step + '%';
+    // Not "disabled": that would drop the focus from the button just used.
+    el.zoomOut.setAttribute('aria-disabled', step === ZOOM_STEPS[0] ? 'true' : 'false');
+    el.zoomIn.setAttribute('aria-disabled', step === ZOOM_STEPS[ZOOM_STEPS.length - 1] ? 'true' : 'false');
+  }
+
+  // Shown at once, so that quick taps add up; the host's answer then confirms it.
+  function changeZoom(by) {
+    var step = ZOOM_STEPS[ZOOM_STEPS.indexOf(phone.zoom) + by];
+    if (step) {
+      applyZoom(step / 100);
+      post({ type: 'setZoom', zoom: step / 100 });
+    }
+  }
+
+  function initPhone(openFile) {
+    initSheets();
+
+    // The desktop's side panel becomes a dialog, with a heading that stays in view and a Close button.
+    var head = document.createElement('div');
+    head.className = 'sheet-head';
+    var heading = document.getElementById('outline-heading');
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'icon-btn';
+    close.setAttribute('data-sheet-close', '');
+    close.setAttribute('aria-label', 'Close');
+    close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    el.outline.insertBefore(head, heading);
+    head.appendChild(heading);
+    head.appendChild(close);
+    heading.setAttribute('role', 'heading');
+    heading.setAttribute('aria-level', '2');
+    el.outline.setAttribute('role', 'dialog');
+    el.outline.setAttribute('aria-modal', 'true');
+    el.outline.removeAttribute('aria-label');
+    el.outline.setAttribute('aria-labelledby', 'outline-heading');
+    el.outline.tabIndex = -1;
+    el.btnOutline.setAttribute('aria-label', 'Open outline');
+    el.btnOutline.setAttribute('aria-haspopup', 'dialog');
+    el.btnOutline.removeAttribute('aria-pressed');
+
+    [el.docName, el.btnDocs].forEach(function (button) {
+      button.addEventListener('click', function () { openDocumentsSheet(button); });
+    });
+    document.getElementById('btn-docs-open').addEventListener('click', function () {
+      closeSheet('pick');
+      openFile();
+    });
+    document.getElementById('btn-docs-new').addEventListener('click', chooseNewFile);
+    ['md', 'txt'].forEach(function (format) {
+      document.getElementById('format-' + format).addEventListener('click', function () {
+        closeSheet('pick');
+        pickFormat(format);
+      });
+    });
+
+    el.btnMore.addEventListener('click', openMoreSheet);
+    el.moreOutline.addEventListener('click', openOutlinePanel);
+    el.zoomOut.addEventListener('click', function () { changeZoom(-1); });
+    el.zoomIn.addEventListener('click', function () { changeZoom(1); });
+    el.themeChoice.addEventListener('change', function (e) {
+      post({ type: 'setTheme', mode: e.target.value });
+    });
+  }
+
   // ---------- API for editor.js ----------
 
   window.JustMdViewer = {
@@ -1692,6 +2231,14 @@
     receive: onHostMessage,
     showEditor: showEditor,
     leaveEditor: leaveEditor,
+    setUnsaved: setUnsaved,
+    // Android only, see "sheets" above: open(element, options), close(reason), current().
+    sheets: {
+      open: openSheet,
+      close: closeSheet,
+      current: function () { return sheet ? sheet.element : null; }
+    },
+    chooseFormat: chooseFormat, // Android only
     currentTabId: function () { return currentTabId; },
     setHooks: function (hooks) { editorHooks = hooks; },
     setDevSink: function (sink) { devSink = host.present ? null : sink; }
@@ -1738,6 +2285,7 @@
       el.scroller.addEventListener(type, cancelPendingRestore, { passive: true });
     });
     el.content.addEventListener('load', onContentLoad, true);
+    el.content.addEventListener('copy', onPlainCopy);
 
     el.tabs.addEventListener('keydown', onTabsKeyDown);
     el.tabs.addEventListener('wheel', function (e) {
@@ -1747,7 +2295,7 @@
       }
     }, { passive: false });
 
-    if (host.kind === 'android') {
+    if (ON_ANDROID) {
       // The strip is narrow enough there for the Edit button, which appears with the document and
       // so after the tabs, to push the end of the active tab out of view.
       new ResizeObserver(showActiveTab).observe(el.tabs);
@@ -1775,11 +2323,12 @@
     document.getElementById('btn-error-open').addEventListener('click', openFile);
     function newFile() { post({ type: 'newFile' }); }
     document.getElementById('btn-new').addEventListener('click', newFile);
-    document.getElementById('btn-welcome-new').addEventListener('click', newFile);
+    document.getElementById('btn-welcome-new').addEventListener('click', ON_ANDROID ? chooseNewFile : newFile);
     el.btnTheme.addEventListener('click', function () { post({ type: 'cycleTheme' }); });
-    el.btnOutline.addEventListener('click', function () {
-      setOutlineVisible(!outline.visible, true);
-    });
+    el.btnOutline.addEventListener('click', toggleOutline);
+    if (ON_ANDROID) {
+      initPhone(openFile);
+    }
 
     setOutlineWidth(OUTLINE_DEFAULT, false);
     if (host.present) {

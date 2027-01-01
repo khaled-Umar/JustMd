@@ -516,6 +516,53 @@ namespace JustMd.Tests.Mobile
         });
 
         [Fact]
+        public void Back_goes_to_the_page_while_an_overlay_is_open() => Run(async h =>
+        {
+            await h.Open(A);
+            await h.Send("{\"type\":\"overlay\",\"open\":true}");
+            Assert.True(h.Controller.OnBackPressed());
+            Assert.Equal("{\"type\":\"back\"}", h.Page.Messages.Last().GetRawText());
+
+            await h.Send("{\"type\":\"overlay\",\"open\":false}");
+            Assert.False(h.Controller.OnBackPressed());
+            Assert.Equal(1, h.Page.Count("back"));
+
+            await h.Active("enterEdit");
+            Assert.True(h.Controller.OnBackPressed());
+        });
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)] // the page reloaded without the platform noticing
+        public void A_new_page_has_no_overlay(bool lost) => Run(async h =>
+        {
+            await h.Open(A);
+            await h.Send("{\"type\":\"overlay\",\"open\":true}");
+            if (lost)
+            {
+                h.LosePage();
+                Assert.False(h.Controller.OnBackPressed());
+            }
+
+            await h.Ready();
+
+            Assert.False(h.Controller.OnBackPressed());
+            Assert.Equal(0, h.Page.Count("back"));
+        });
+
+        [Fact]
+        public void Saving_under_another_name_moves_the_open_mark() => Run(async h =>
+        {
+            await h.Edit(A);
+            h.Ui.SaveTarget = new DocumentRef(New, "Notes.md");
+
+            await h.Active("saveAs");
+
+            Assert.Equal(new[] { New, A }, h.Controller.Settings.RecentFiles);
+            Assert.Equal(new[] { true, false }, h.Page.RecentOpen);
+        });
+
+        [Fact]
         public void Coming_back_refreshes_a_viewed_document_only_if_it_changed() => Run(async h =>
         {
             await h.Open(A);

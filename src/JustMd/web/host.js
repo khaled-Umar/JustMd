@@ -7,7 +7,11 @@
 
   var webview = window.chrome && window.chrome.webview ? window.chrome.webview : null;
   var android = !webview && window.justmdHost && typeof window.justmdHost.post === 'function' ? window.justmdHost : null;
-  var kind = webview ? 'webview2' : android ? 'android' : 'none';
+  var present = !!(webview || android);
+  // Dev only: ?devHost=android shows the phone layout in a plain browser. There is still no host, so
+  // "present" stays false and the stand-in of ?devEdit=1 (see editor.js) gets the messages.
+  var devAndroid = !present && !!window.location && new URLSearchParams(window.location.search).get('devHost') === 'android';
+  var kind = webview ? 'webview2' : android || devAndroid ? 'android' : 'none';
 
   document.documentElement.classList.add('host-' + kind); // for the styles that apply to one host only
 
@@ -64,7 +68,7 @@
 
   window.JustMdHost = {
     kind: kind,
-    present: kind !== 'none',
+    present: present,
     post: post,
     postWithFiles: postWithFiles,
     onMessage: onMessage,

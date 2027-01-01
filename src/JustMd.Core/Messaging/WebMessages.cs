@@ -96,6 +96,15 @@ namespace JustMd.Core.Messaging
 
         /// <summary>Empty the recent files list.</summary>
         ClearRecent,
+
+        /// <summary>Mobile only: the user chose a text size (<see cref="WebMessage.Zoom"/>).</summary>
+        SetZoom,
+
+        /// <summary>Mobile only: the user chose a theme (<see cref="WebMessage.Theme"/>).</summary>
+        SetTheme,
+
+        /// <summary>Mobile only: a sheet or the outline panel opened, or the last one closed (<see cref="WebMessage.Open"/>).</summary>
+        Overlay,
     }
 
     /// <summary>A validated message from the viewer page.</summary>
@@ -161,6 +170,18 @@ namespace JustMd.Core.Messaging
 
         /// <summary>For <see cref="WebMessageType.OpenRecent"/> and <see cref="WebMessageType.RemoveRecent"/>: the revision of the "recent" message the index refers to.</summary>
         public int Revision { get; internal init; }
+
+        /// <summary>For <see cref="WebMessageType.SetZoom"/>: positive and finite, but not necessarily a size the host offers.</summary>
+        public double Zoom { get; internal init; }
+
+        /// <summary>For <see cref="WebMessageType.SetTheme"/>.</summary>
+        public ThemeMode Theme { get; internal init; }
+
+        /// <summary>For <see cref="WebMessageType.Overlay"/>.</summary>
+        public bool Open { get; internal init; }
+
+        /// <summary>For <see cref="WebMessageType.NewFile"/> and <see cref="WebMessageType.SaveAs"/>, mobile only: plain text or Markdown; null when the page did not say.</summary>
+        public bool? Plain { get; internal init; }
     }
 
     /// <summary>Parses and validates JSON messages posted by the viewer page.</summary>
@@ -232,7 +253,7 @@ namespace JustMd.Core.Messaging
                 case "tabState":
                     return ParseTabState(dto);
                 case "newFile":
-                    return new WebMessage(WebMessageType.NewFile);
+                    return new WebMessage(WebMessageType.NewFile) { Plain = ParseFormat(dto.Format) };
                 case "enterEdit":
                     return ParseTabCommand(dto, WebMessageType.EnterEdit);
                 case "exitEdit":
@@ -240,7 +261,9 @@ namespace JustMd.Core.Messaging
                 case "save":
                     return ParseTabCommand(dto, WebMessageType.Save);
                 case "saveAs":
-                    return ParseTabCommand(dto, WebMessageType.SaveAs);
+                    return dto.TabId is int saveAsId && saveAsId > 0
+                        ? new WebMessage(WebMessageType.SaveAs) { TabId = saveAsId, Plain = ParseFormat(dto.Format) }
+                        : null;
                 case "pickImage":
                     return ParseTabCommand(dto, WebMessageType.PickImage);
                 case "pasteImage":
@@ -269,6 +292,16 @@ namespace JustMd.Core.Messaging
                     return ParseRecentCommand(dto, WebMessageType.RemoveRecent);
                 case "clearRecent":
                     return new WebMessage(WebMessageType.ClearRecent);
+                case "setZoom":
+                    return dto.Zoom is double zoom && double.IsFinite(zoom) && zoom > 0
+                        ? new WebMessage(WebMessageType.SetZoom) { Zoom = zoom }
+                        : null;
+                case "setTheme":
+                    return ParseThemeMode(dto.Mode) is ThemeMode theme
+                        ? new WebMessage(WebMessageType.SetTheme) { Theme = theme }
+                        : null;
+                case "overlay":
+                    return dto.Open is bool open ? new WebMessage(WebMessageType.Overlay) { Open = open } : null;
                 case "copy":
                     return dto.Text == null || dto.Text.Length > MaxCopyLength
                         ? null
@@ -287,6 +320,21 @@ namespace JustMd.Core.Messaging
 
         private static WebMessage? ParseTabCommand(IncomingDto dto, WebMessageType type) =>
             dto.TabId is int id && id > 0 ? new WebMessage(type) { TabId = id } : null;
+
+        private static bool? ParseFormat(string? format) => format switch
+        {
+            "txt" => true,
+            "md" => false,
+            _ => null,
+        };
+
+        private static ThemeMode? ParseThemeMode(string? mode) => mode switch
+        {
+            "system" => ThemeMode.System,
+            "light" => ThemeMode.Light,
+            "dark" => ThemeMode.Dark,
+            _ => null,
+        };
 
         private static WebMessage? ParseRecentCommand(IncomingDto dto, WebMessageType type) =>
             dto.Index is int index && index >= 0 && index < RecentFileList.MaxEntries
@@ -457,6 +505,18 @@ namespace JustMd.Core.Messaging
 
             [JsonPropertyName("revision")]
             public int? Revision { get; set; }
+
+            [JsonPropertyName("zoom")]
+            public double? Zoom { get; set; }
+
+            [JsonPropertyName("mode")]
+            public string? Mode { get; set; }
+
+            [JsonPropertyName("open")]
+            public bool? Open { get; set; }
+
+            [JsonPropertyName("format")]
+            public string? Format { get; set; }
         }
     }
 
@@ -469,7 +529,7 @@ namespace JustMd.Core.Messaging
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         };
 
-        /// <summary>render | welcome | error | tabs | theme | outline | toggleOutline | copied | scrollTo | selectAll | flushState | edit | exitEdit | editorCommand | requestContent | saved | documentRenamed | externalChange | imagePicked | imagePasted | spellResult | spellSuggestions | recent | toggleRecent | selectionCopy | back (mobile: the system Back button while a tab is being edited).</summary>
+        /// <summary>render | welcome | error | tabs | theme | outline | toggleOutline | copied | scrollTo | selectAll | flushState | edit | exitEdit | editorCommand | requestContent | saved | documentRenamed | externalChange | imagePicked | imagePasted | spellResult | spellSuggestions | recent | toggleRecent | selectionCopy | zoom (mobile) | back (mobile: the system Back button while a tab is being edited or an overlay is open).</summary>
         public string Type { get; set; } = string.Empty;
 
         /// <summary>Rendered (unsanitised) document HTML for "render"; the page sanitises it.</summary>
@@ -536,6 +596,9 @@ namespace JustMd.Core.Messaging
         /// <summary>The tab has no file yet, for "edit".</summary>
         public bool Untitled { get; set; }
 
+        /// <summary>For "render" and "edit", mobile only: the document is plain text, and so are <see cref="Markdown"/> and <see cref="Draft"/>.</summary>
+        public bool Plain { get; set; }
+
         /// <summary>
         /// For "edit", mobile only: unsaved text recovered from a draft. The editor shows it, while
         /// <see cref="Markdown"/> stays the saved state it is compared with, so the tab starts with unsaved changes.
@@ -578,6 +641,9 @@ namespace JustMd.Core.Messaging
         /// <summary>Recently opened files, newest first, for "recent". Empty when there are none.</summary>
         public IReadOnlyList<RecentInfo>? Recent { get; set; }
 
+        /// <summary>Text size for "zoom", mobile only: 1 is the normal size.</summary>
+        public double Zoom { get; set; }
+
         public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
     }
 
@@ -615,6 +681,9 @@ namespace JustMd.Core.Messaging
         public string Name { get; set; } = string.Empty;
 
         public string Path { get; set; } = string.Empty;
+
+        /// <summary>Mobile only: the file is open in a tab.</summary>
+        public bool Open { get; set; }
     }
 
     /// <summary>One entry in the tab strip.</summary>
@@ -633,5 +702,8 @@ namespace JustMd.Core.Messaging
         public bool Editing { get; set; }
 
         public bool Untitled { get; set; }
+
+        /// <summary>Mobile only: the document is plain text, not Markdown.</summary>
+        public bool Plain { get; set; }
     }
 }

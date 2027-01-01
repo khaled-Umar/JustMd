@@ -50,7 +50,7 @@ namespace JustMd.Tests.Mobile
 
             await h.Ready();
 
-            Assert.Equal(new[] { "theme", "outline", "tabs", "recent", "selectionCopy", "welcome" }, h.Page.Types);
+            Assert.Equal(new[] { "theme", "zoom", "outline", "tabs", "recent", "selectionCopy", "welcome" }, h.Page.Types);
             Assert.False(FakePage.Flag(h.Page.Last("selectionCopy"), "visible"));
             Assert.Equal(new[] { false }, h.Ui.Themes);
         });
@@ -66,7 +66,7 @@ namespace JustMd.Tests.Mobile
 
             await h.Ready();
 
-            Assert.Equal(new[] { "theme", "outline", "tabs", "recent", "selectionCopy", "render" }, h.Page.Types);
+            Assert.Equal(new[] { "theme", "zoom", "outline", "tabs", "recent", "selectionCopy", "render" }, h.Page.Types);
         });
 
         [Fact]
@@ -353,7 +353,7 @@ namespace JustMd.Tests.Mobile
             int renders = h.Page.Count("render");
             await h.Tab("closeTab", 0);
             Assert.Equal(renders, h.Page.Count("render"));
-            Assert.Equal("tabs", h.Page.Types.Last());
+            Assert.Equal(new[] { "tabs", "recent" }, h.Page.Types.TakeLast(2));
         });
 
         [Fact]
@@ -456,6 +456,44 @@ namespace JustMd.Tests.Mobile
             Assert.Empty(h.Page.TabNames);
             Assert.Equal(remove ? new[] { A } : new[] { Gone, A }, h.Controller.Settings.RecentFiles);
             Assert.Equal(remove ? new[] { Gone } : Array.Empty<string>(), h.Documents.Released);
+        });
+
+        [Fact]
+        public void Recent_documents_open_in_a_tab_are_marked() => Run(async h =>
+        {
+            h.Store.Save(new AppSettings { RecentFiles = new List<string> { A, B } });
+            await h.Ready();
+            Assert.Equal(new[] { false, false }, h.Page.RecentOpen);
+
+            await h.Open(A); // already first in the list, so only the flag changes
+            Assert.Equal(new[] { true, false }, h.Page.RecentOpen);
+
+            await h.Open(B);
+            Assert.Equal(new[] { "b.md", "a one.md" }, h.Page.RecentNames);
+            Assert.Equal(new[] { true, true }, h.Page.RecentOpen);
+
+            int revision = h.Page.RecentRevision;
+            await h.Tab("closeTab", 0); // A
+            Assert.Equal(new[] { true, false }, h.Page.RecentOpen);
+            Assert.Equal(revision, h.Page.RecentRevision); // same list: a tap on the previous one still counts
+        });
+
+        [Fact]
+        public void The_recent_list_is_sent_again_only_when_a_flag_changes() => Run(async h =>
+        {
+            await h.Ready();
+            await h.Open(A, B);
+            int sent = h.Page.Count("recent");
+
+            await h.Tab("activateTab", 0);
+            await h.Send($"{{\"type\":\"tabState\",\"tabId\":{h.Page.ActiveTabId},\"scrollTop\":5}}");
+            await h.Edit(null);
+            await h.Type("Text");
+            await h.Open(B);
+            Assert.Equal(sent, h.Page.Count("recent"));
+
+            await h.Tab("closeTab", 0);
+            Assert.Equal(sent + 1, h.Page.Count("recent"));
         });
 
         // ---------- permissions ----------
@@ -640,6 +678,71 @@ namespace JustMd.Tests.Mobile
             Assert.Equal(3, h.Ui.Themes.Count);
         });
 
+        [Theory]
+        [InlineData("system", ThemeMode.System, "dark")]
+        [InlineData("light", ThemeMode.Light, "light")]
+        [InlineData("dark", ThemeMode.Dark, "dark")]
+        public void A_theme_can_be_chosen_by_name(string mode, ThemeMode expected, string shown) => Run(async h =>
+        {
+            h.Store.Save(new AppSettings { Theme = expected == ThemeMode.Light ? ThemeMode.Dark : ThemeMode.Light });
+            h.Ui.SystemDark = true;
+            await h.Ready();
+
+            await h.Send($"{{\"type\":\"setTheme\",\"mode\":\"{mode}\"}}");
+
+            JsonElement theme = h.Page.Last("theme");
+            Assert.Equal((mode, shown), (FakePage.Text(theme, "mode"), FakePage.Text(theme, "theme")));
+            Assert.Equal(2, h.Page.Count("theme"));
+            Assert.Equal(shown == "dark", h.Ui.Themes.Last());
+            Assert.Equal(1, h.Ui.SavesScheduled);
+            Assert.True(h.Controller.SaveSettings());
+            Assert.Equal(expected, h.Store.Load().Theme);
+        });
+
+        // ---------- text size ----------
+
+        [Theory]
+        [InlineData("0.01", 0.85)]
+        [InlineData("0.85", 0.85)]
+        [InlineData("0.95", 1)]
+        [InlineData("1", 1)]
+        [InlineData("1.1", 1.15)]
+        [InlineData("1.3", 1.3)]
+        [InlineData("1.45", 1.5)]
+        [InlineData("1.75", 1.75)]
+        [InlineData("40", 1.75)]
+        public void A_text_size_is_snapped_kept_and_confirmed(string zoom, double expected) => Run(async h =>
+        {
+            await h.Ready();
+
+            await h.Send($"{{\"type\":\"setZoom\",\"zoom\":{zoom}}}");
+
+            Assert.Equal(expected, h.Page.Zoom);
+            Assert.Equal(2, h.Page.Count("zoom"));
+            Assert.Equal(1, h.Ui.SavesScheduled);
+            Assert.True(h.Controller.SaveSettings());
+            Assert.Equal(expected, h.Store.Load().Zoom);
+        });
+
+        [Fact]
+        public void The_text_size_is_sent_to_every_new_page() => Run(async h =>
+        {
+            h.Store.Save(new AppSettings { Zoom = 1.25 }); // not a step
+            await h.Ready();
+            Assert.Equal(1.3, h.Page.Zoom);
+
+            await h.Send("{\"type\":\"setZoom\",\"zoom\":1.5}");
+            h.LosePage();
+            h.Page.Messages.Clear();
+            await h.Ready();
+            Assert.Equal(1.5, h.Page.Zoom);
+
+            h.Controller.SaveSettings();
+            h.Restart();
+            await h.Ready();
+            Assert.Equal(1.5, h.Page.Zoom);
+        });
+
         [Fact]
         public void Outline_changes_are_kept() => Run(async h =>
         {
@@ -665,7 +768,7 @@ namespace JustMd.Tests.Mobile
 
             await h.Ready();
 
-            Assert.Equal(new[] { "theme", "outline", "tabs", "recent", "selectionCopy", "render" }, h.Page.Types);
+            Assert.Equal(new[] { "theme", "zoom", "outline", "tabs", "recent", "selectionCopy", "render" }, h.Page.Types);
             Assert.Equal(1, h.Documents.Reads(A));
         });
 
@@ -679,6 +782,9 @@ namespace JustMd.Tests.Mobile
         [InlineData("{\"type\":\"activateTab\",\"tabId\":99}")]
         [InlineData("{\"type\":\"closeTab\",\"tabId\":99}")]
         [InlineData("{\"type\":\"drop\"}")]
+        [InlineData("{\"type\":\"setZoom\",\"zoom\":0}")]
+        [InlineData("{\"type\":\"setTheme\",\"mode\":\"blue\"}")]
+        [InlineData("{\"type\":\"overlay\"}")]
         [InlineData("{\"type\":\"enterEdit\",\"tabId\":99}")]
         [InlineData("{\"type\":\"exitEdit\",\"tabId\":1}")]
         [InlineData("{\"type\":\"save\",\"tabId\":1}")]
