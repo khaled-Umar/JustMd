@@ -56,7 +56,7 @@ serialize(doc, baseline) -> string            // LF-only
 isSafeHref(href) -> boolean                   // the link rule of the schema and of setLink
 isSafeImageSrc(src) -> boolean                // the image rule of the schema, insertImage and updateImage
 schema, EditorState, EditorView, Plugin, PluginKey, TextSelection, keymap, history, undo, redo
-basePlugins({ onEscape, underWebView }) -> Plugin[]   // keymap (Ctrl bindings only when !underWebView), history, dropCursor, gapCursor, tableEditing, columnResizing
+basePlugins({ onEscape, underWebView }) -> Plugin[]   // keymap (Ctrl bindings only when !underWebView), history, dropCursor, gapCursor, tableEditing, columnResizing, and the parser that keeps line breaks when the view reads typed text from the DOM
 commands: { setParagraph, setHeading(level), toggleBold, toggleItalic, toggleStrike, toggleCode,
   toggleBulletList, toggleOrderedList, toggleTaskList, toggleBlockquote, setCodeBlock,
   insertTable(rows, cols), insertHorizontalRule, setLink({href, title}), removeLink,
